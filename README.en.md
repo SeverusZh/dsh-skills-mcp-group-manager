@@ -25,6 +25,12 @@
 - **💾 Persistence** — `~/.dsh/mcp-skill-manager/state.json` (atomic write); the next session reuses the previous group settings by default.
 - **🖥️ UI** — a group-management panel on the left of the dialog (`shell.overlay`) + a session-header toggle (`conversation.session.header.actions`, with a "Skills&MCPs" label). A pure floating panel; it does not modify the product layout, and follows the DSH design language with loading / error / empty states and keyboard focus feedback.
 
+## 🖼️ 界面预览 / Screenshots
+
+The screenshot below comes from a throwaway local preview instance; the example data is for demonstration only:
+
+![Skills and MCP management panel](assets/screenshots/manager-panel.png)
+
 ## 📦 安装 / Install
 
 ```bash

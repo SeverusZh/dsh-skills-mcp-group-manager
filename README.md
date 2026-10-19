@@ -27,6 +27,12 @@ A DSH plugin that groups Skills, filters the model skill catalog, toggles MCP se
 - **💾 持久化 / Persistence** — `~/.dsh/mcp-skill-manager/state.json`(原子写),下次会话默认沿用上次分组设置。
 - **🖥️ UI** — 对话框左侧分组管理面板(`shell.overlay`)+ 会话头部开关(`conversation.session.header.actions`,带 "Skills&MCPs" 标签)。纯浮动面板,不修改产品布局;面板按 DSH 官方设计语言 token 化重做,带加载 / 错误 / 空状态与键盘焦点反馈。
 
+## 🖼️ 界面预览 / Screenshots
+
+以下截图来自本地一次性预览实例，示例数据仅用于演示：
+
+![Skills 与 MCP 管理面板](assets/screenshots/manager-panel.png)
+
 ## 📦 安装 / Install
 
 ```bash
