@@ -23,7 +23,7 @@
 - **🧠 Injection Filtering** — the context injects only the Skills that appear in enabled groups (union, deduplicated, one at a time); ungrouped Skills are not injected by default; switching groups refreshes the catalog live.
 - **🔌 MCP Management** — enumerate all MCP servers (profile config + user-added) and toggle them independently; user-added MCPs are mounted dynamically and persisted, restored automatically on restart.
 - **💾 Persistence** — `~/.dsh/mcp-skill-manager/state.json` (atomic write); the next session reuses the previous group settings by default.
-- **🖥️ UI** — a group-management panel on the left of the dialog (`shell.overlay`) + a session-header toggle (`conversation.session.header.actions`, with a "Skills&MCPs" label). A pure floating panel; it does not modify the product layout.
+- **🖥️ UI** — a group-management panel on the left of the dialog (`shell.overlay`) + a session-header toggle (`conversation.session.header.actions`, with a "Skills&MCPs" label). A pure floating panel; it does not modify the product layout, and follows the DSH design language with loading / error / empty states and keyboard focus feedback.
 
 ## 📦 安装 / Install
 
@@ -78,7 +78,7 @@ Since DSH 0.2.1 the compatibility gate prefers `engines.dsh`. This plugin declar
 
 > Only versions that were **actually run** are listed; untested versions are omitted.
 
-v0.3.8 targets DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passes; on 0.1.7-rc.2 the `manager.state.get` RPC returns as measured; on 0.2.0-rc.1 it passes the new compatibility gate and loads normally; 0.2.1-rc.1 passes the gate and all 52 tests, and 0.2.1-rc.2 passes the real dsh-tools registry probes 52/52); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**.
+v0.3.9 targets DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passes; on 0.1.7-rc.2 the `manager.state.get` RPC returns as measured; on 0.2.0-rc.1 it passes the new compatibility gate and loads normally; 0.2.1-rc.1 passes the gate and all 52 tests, and 0.2.1-rc.2 passes the real dsh-tools registry probes 52/52); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**.
 
 ## 📄 许可证 / License
 

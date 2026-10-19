@@ -5,7 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.8] - 2026-10-17
+## 0.3.9 - 2026-10-19
+
+### 新增
+
+- **管理面板按 DSH 官方设计语言重做**：统一 `--dsw-*` 主题 token、11/12/13/14 字号阶梯、6/8/12 圆角与 token 阴影；标题栏、分段标签、分组卡、MCP 服务器行与新增表单重新排版，分组名与成员数改为纵向层级，服务器元信息独立一行。
+- 面板补齐加载骨架、错误提示、空状态与统一焦点环，亮暗主题均自适应。
+
+### 修复
+
+- 移除样式表中的硬编码颜色、自定义阴影与已不存在的旧版 token 名（此前多数变量仅靠浅色回退值渲染，暗色主题下对比度不足）。
+
+### 文档
+
+- README 与贡献指南标题规范化，版本引用同步至 0.3.9。
+
+## 0.3.8 - 2026-10-17
 
 ### Compatibility
 
@@ -18,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compatibility gate passes for 0.2.1-rc.1 and 0.2.1-rc.2. Added explicit
   rc.1 devDependencies used by the probe suite (`--legacy-peer-deps`).
 
-## [0.3.7] - 2026-09-29
+## 0.3.7 - 2026-09-29
 
 ### Compatibility
 
@@ -33,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dsh.compatibility.dshReleases` gains `"0.2.0-rc.1": "compatible"` and the README
   badge / compatibility note are updated.
 
-## [0.3.6] - 2026-09-27
+## 0.3.6 - 2026-09-27
 
 ### Fixed
 
@@ -48,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Verified: `node --test` → 50 pass / 0 fail (2 skipped);
   `evaluatePluginCompatibility()` at runtime 0.1.7-rc.2 → PASS.
 
-## [0.3.5] - 2026-09-25
+## 0.3.5 - 2026-09-25
 
 ### Changed
 
@@ -62,7 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.1.7-rc.1 → rc.2 official API delta removes/renames nothing (additive only),
   so no source adaptation was required.
 
-### Verified (no source change required)
+### Verified: no source change required
 
 - The MCP client schema this plugin mounts (`mcpClientConfig`: `transport` /
   `serverName` / `command` / `args` / `env` / `toolCallTimeoutMs` /
@@ -74,7 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ctx.tools.restrict({ deny })`, and the `webServer` prefix route — are all
   present and unchanged in 0.1.7-rc.1.
 
-## [0.3.4] - 2026-09-22
+## 0.3.4 - 2026-09-22
 
 ### Added
 
@@ -87,7 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scanner treats them as `unknown`).
 - `node` is declared as `>=18`, matching the existing `engines.node` field.
 
-## [0.3.3] - 2026-09-04
+## 0.3.3 - 2026-09-04
 
 ### Fixed
 

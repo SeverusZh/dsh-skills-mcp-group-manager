@@ -25,7 +25,7 @@ A DSH plugin that groups Skills, filters the model skill catalog, toggles MCP se
 - **🧠 注入过滤 / Injection Filtering** — 上下文只注入启用分组中出现的 Skill(并集去重,一次一个);未分组 Skill 默认不注入;切换分组实时刷新目录。
 - **🔌 MCP 管理 / MCP Management** — 枚举全部 MCP 服务器(profile 配置 + 用户新增),独立开关;用户新增的 MCP 动态挂载并持久化,重启自动恢复。
 - **💾 持久化 / Persistence** — `~/.dsh/mcp-skill-manager/state.json`(原子写),下次会话默认沿用上次分组设置。
-- **🖥️ UI** — 对话框左侧分组管理面板(`shell.overlay`)+ 会话头部开关(`conversation.session.header.actions`,带 "Skills&MCPs" 标签)。纯浮动面板,不修改产品布局。
+- **🖥️ UI** — 对话框左侧分组管理面板(`shell.overlay`)+ 会话头部开关(`conversation.session.header.actions`,带 "Skills&MCPs" 标签)。纯浮动面板,不修改产品布局;面板按 DSH 官方设计语言 token 化重做,带加载 / 错误 / 空状态与键盘焦点反馈。
 
 ## 📦 安装 / Install
 
@@ -80,7 +80,7 @@ DSH 0.2.1 起兼容门禁优先读取 `engines.dsh`。本插件声明 **`engines
 
 > 只列出**实际跑过**的版本；未实测的不列。
 
-v0.3.8 支持 DSH **0.1.5-rc.1+**，已在 **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** 实测（peer `>=0.1.7-rc.1`，真实 dsh-tools registry 探针通过；0.1.7-rc.2 上 `manager.state.get` RPC 实测返回；0.2.0-rc.1 上通过新的兼容性门禁并正常加载；0.2.1-rc.1 兼容门禁与 52 项测试通过，0.2.1-rc.2 上真实 dsh-tools registry 探针 52/52 通过）；旧版 DSH（0.1.0-rc.x）请使用最后兼容的 npm 版本 **0.3.2**。
+v0.3.9 支持 DSH **0.1.5-rc.1+**，已在 **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** 实测（peer `>=0.1.7-rc.1`，真实 dsh-tools registry 探针通过；0.1.7-rc.2 上 `manager.state.get` RPC 实测返回；0.2.0-rc.1 上通过新的兼容性门禁并正常加载；0.2.1-rc.1 兼容门禁与 52 项测试通过，0.2.1-rc.2 上真实 dsh-tools registry 探针 52/52 通过）；旧版 DSH（0.1.0-rc.x）请使用最后兼容的 npm 版本 **0.3.2**。
 
 ## 📄 许可证 / License
 
