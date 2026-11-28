@@ -18,6 +18,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,7 +26,7 @@ import { pathToFileURL } from 'node:url';
 import { apply as applyManager } from '../lib/index.js';
 
 /** Root of the dsh scoped packages; override with DSH_PKG_ROOT for other installs. */
-const DSH_PKG_ROOT = process.env.DSH_PKG_ROOT ?? '/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai';
+const DSH_PKG_ROOT = process.env.DSH_PKG_ROOT ?? (existsSync('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai') ? '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai' : '/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai');
 
 let dsh;
 try {
@@ -127,8 +128,11 @@ test('probe: manager tools register, execute, and restrict through the REAL dsh-
       watch: false,
     });
 
-    // REAL tools registry on the host context.
+    // REAL tools registry on the host context. The service routes
+    // registrations into the root selected for the scope.
     root.tools = new dsh.tools.ToolRuntime(root, { mode: 'native' });
+    const { NativeToolRegistry } = await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-tools/lib/pipeline.js')));
+    root.tools.setRoot(new NativeToolRegistry('probe-native'));
     root.agents = { list: () => [agent] };
     root.loader = { entries: () => [], create: async () => {}, remove: async () => {} };
 
@@ -139,27 +143,25 @@ test('probe: manager tools register, execute, and restrict through the REAL dsh-
     applyManager(root, {});
 
     // 1) Registration through the real registry (schema validation ran).
-    const names = root.tools.schemas().map((schema) => schema.name);
+    const names = root.tools.getAll().map((schema) => schema.name);
     for (const expected of MANAGER_TOOL_NAMES) {
       assert.ok(names.includes(expected), `real registry schema includes ${expected}`);
     }
 
     // 2) One mutation-tool invocation through the real dispatch pipeline.
-    const created = await root.tools.execute({
-      callId: 'probe-call-create',
-      name: 'manager_groups_create',
-      arguments: { name: 'Probe Group' },
-      signal: AbortSignal.timeout(5000),
-    });
+    const callTool = async (name, args) => {
+      const batch = await root.tools.execute({
+        calls: [{ type: 'tool-call', id: 'probe-' + name, name, arguments: JSON.stringify(args) }],
+        signal: AbortSignal.timeout(5000),
+        agent,
+      });
+      return batch.results[0].result;
+    };
+    const created = await callTool('manager_groups_create', { name: 'Probe Group' });
     assert.equal(created.isError, false, `manager_groups_create succeeded through the real registry (${created.isError === true ? created.error?.message : ''})`);
     assert.ok(typeof created.value?.id === 'string' && created.value.id.length > 0, 'create returns a stable group id');
 
-    const added = await root.tools.execute({
-      callId: 'probe-call-add',
-      name: 'manager_groups_add_skill',
-      arguments: { id: created.value.id, skill: 'probe-user-skill' },
-      signal: AbortSignal.timeout(5000),
-    });
+    const added = await callTool('manager_groups_add_skill', { id: created.value.id, skill: 'probe-user-skill' });
     assert.equal(added.isError, false, `manager_groups_add_skill succeeded (${added.isError === true ? added.error?.message : ''})`);
     assert.deepEqual(added.value?.skills, ['probe-user-skill'], 'add skill echoes the post-operation membership');
 
@@ -176,12 +178,7 @@ test('probe: manager tools register, execute, and restrict through the REAL dsh-
 
     // 4) The shadow catalog drives the REAL skills registry: disabling the
     //    group makes the member skill model/user-uninvocable at agent scope.
-    const disabled = await root.tools.execute({
-      callId: 'probe-call-disable',
-      name: 'manager_groups_set_enabled',
-      arguments: { id: created.value.id, enabled: false },
-      signal: AbortSignal.timeout(5000),
-    });
+    const disabled = await callTool('manager_groups_set_enabled', { id: created.value.id, enabled: false });
     assert.equal(disabled.isError, false, `manager_groups_set_enabled succeeded (${disabled.isError === true ? disabled.error?.message : ''})`);
     const agentSkills = await root.skills.list({ scope: agent });
     const userSkill = agentSkills.find((skill) => skill.name === 'probe-user-skill');

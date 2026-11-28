@@ -17,6 +17,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,7 +25,7 @@ import { pathToFileURL } from 'node:url';
 import { apply as applyManager } from '../lib/index.js';
 
 /** Root of the dsh scoped packages; override with DSH_PKG_ROOT for other installs. */
-const DSH_PKG_ROOT = process.env.DSH_PKG_ROOT ?? '/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai';
+const DSH_PKG_ROOT = process.env.DSH_PKG_ROOT ?? (existsSync('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai') ? '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai' : '/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai');
 
 let dsh;
 try {
@@ -88,7 +89,7 @@ test('probe: manager_skills_list merges agent-plane (user-dsh) skills on a real 
     root.loader = { entries: () => [] };
     root.tools = {
       register(def) { tools.push(def); return () => {}; },
-      schemas() { return []; },
+      getAll() { return []; },
       restrict() { return () => {}; },
     };
 
