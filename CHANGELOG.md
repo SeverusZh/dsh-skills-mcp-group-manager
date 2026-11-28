@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.1 - 2026-11-29
+
+### 修复
+
+- **MCP 限制被后续 tools/change 解除**：deny 重算改读未过滤的 `ctx.tools.getAll()`，
+  避免从已过滤的 agent 视图得到空 deny 后撤销限制；根注册表不可用时保留现有
+  限制并记录告警，不再 fail-open。
+- 真实 dsh-tools registry 探针补充第二次 `tools/change` 回归断言。
+
 ## 0.4.0 - 2026-11-29
 
 ### 兼容性

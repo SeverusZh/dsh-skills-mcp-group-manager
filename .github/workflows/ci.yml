@@ -26,5 +26,9 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Install DSH CLI
+        run: npm install -g @deepseek-ai/dsh@0.2.3-alpha.3
+      - name: Resolve DSH package root
+        run: echo "DSH_PKG_ROOT=$(npm prefix -g)/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai" >> "$GITHUB_ENV"
       - name: Test
         run: npm test
