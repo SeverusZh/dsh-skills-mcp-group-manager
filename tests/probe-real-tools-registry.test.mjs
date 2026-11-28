@@ -169,6 +169,13 @@ test('probe: manager tools register, execute, and restrict through the REAL dsh-
     assert.equal(root.tools.get('mcp__probe-srv__echo', agent), undefined, 'agent scope hides the disabled server tool (real tools.restrict)');
     assert.ok(root.tools.get('mcp__probe-srv__echo') !== undefined, 'global view still sees the disabled server tool');
 
+    // 3b) Any later registration emits tools/change and re-runs the deny
+    // pass. The recomputation must read the unfiltered view; otherwise the
+    // deny set collapses to [] and the disabled tool reappears.
+    root.tools.register(mcpTool('mcp__unrelated__tool'));
+    assert.equal(root.tools.get('mcp__probe-srv__echo', agent), undefined, 'restriction survives a second tools/change (unfiltered deny source)');
+    assert.ok(root.tools.get('mcp__probe-srv__echo') !== undefined, 'global view still sees the disabled server tool after recompute');
+
     // 3.5) An ENABLED agent-plane skill still loads its body: the shadow must
     //      not shadow agent-plane candidates that stay enabled (their get()
     //      would lose the filesystem provider).
