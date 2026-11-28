@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.0 - 2026-11-29
+
+### 兼容性
+
+- **DSH 0.2.3-alpha.3**：`ctx.tools.schemas()` 已移除，改用 `getAll(scope)`；
+  根注册表不可用时降级为空清单，不再中断插件装载与 MCP 限制重算。
+- `engines.dsh` 提升到 `>=0.2.3-alpha.3`，React 声明放宽到 19。
+- 本机 alpha.3 隔离实例：52 项测试、状态与 MCP RPC 实测可用。
+
 ## 0.3.9 - 2026-10-19
 
 ### 新增

@@ -31,7 +31,7 @@ function reentrantCtx({ schemas, agents }) {
     for (const listener of listeners.get(name) ?? []) listener();
   };
   const tools = {
-    schemas() { return schemas; },
+    getAll() { return schemas; },
     restrict({ deny }) {
       restrictCalls.push([...deny]);
       emit('tools/change'); // synchronous, like ScopedLayers.effect's onChange

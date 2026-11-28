@@ -31,7 +31,7 @@ function fakeCtx() {
         tools.push(def);
         return () => { toolDisposers.push(def.name); };
       },
-      schemas() { return schemas; },
+      getAll() { return schemas; },
       restrict() { return () => {}; },
     },
     skills: {

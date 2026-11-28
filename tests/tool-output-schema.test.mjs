@@ -28,7 +28,7 @@ function fakeCtx() {
         tools.push(def);
         return () => {};
       },
-      schemas() { return []; },
+      getAll() { return []; },
       restrict() { return () => {}; },
     },
     skills: {
