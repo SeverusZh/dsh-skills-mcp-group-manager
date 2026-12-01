@@ -23,7 +23,7 @@
 - **🧠 Injection Filtering** — the context injects only the Skills that appear in enabled groups (union, deduplicated, one at a time); ungrouped Skills are not injected by default; switching groups refreshes the catalog live.
 - **🔌 MCP Management** — enumerate all MCP servers (profile config + user-added) and toggle them independently; user-added MCPs are mounted dynamically and persisted, restored automatically on restart.
 - **💾 Persistence** — `~/.dsh/mcp-skill-manager/state.json` (atomic write); the next session reuses the previous group settings by default.
-- **🖥️ UI** — a group-management panel on the left of the dialog (`shell.overlay`) + a session-header toggle (`conversation.session.header.actions`, with a "Skills&MCPs" label). A pure floating panel; it does not modify the product layout, and follows the DSH design language with loading / error / empty states and keyboard focus feedback.
+- **🖥️ UI** — a global group/MCP manager (`shell.overlay`) plus a per-session group popover (`conversation.session.header.actions`). The popover supports following the global selection, choosing an override, and clearing it; archived sessions fall back to a read-only notice, and the global manager opens from the popover. Pure floating layers that leave the product layout untouched, following the DSH design language with loading / error / empty states and keyboard focus feedback.
 
 ## 🖼️ 界面预览 / Screenshots
 
@@ -73,6 +73,7 @@ By default every session follows the global group toggles. A session can record 
 
 - Tools: `manager_session_get` reports the calling session's override and effective groups; `manager_session_set` sets it, with `enabledGroupIds: null` restoring inheritance. Both act on the caller's own session.
 - RPC: `manager.session.get` takes `{ sessionId }`; `manager.session.set` takes `{ sessionId, enabledGroupIds }`. Both return `{ override, effectiveGroupIds }`, where `override: null` means inheritance; unknown sessions or groups report `not-found`.
+- UI: the session header button opens this session's group popover. Following global shows the global enabled groups read-only; switching to an override lets the session pick its own groups and save. A save refreshes only that session, and closing the popover discards unsaved edits. Archived or inactive sessions show a read-only notice.
 
 ## 🚦 Error Codes
 
@@ -107,7 +108,7 @@ Since DSH 0.2.1 the compatibility gate prefers `engines.dsh`. This plugin declar
 
 > Only versions that were **actually run** are listed; untested versions are omitted.
 
-v0.3.9 targets DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passes; on 0.1.7-rc.2 the `manager.state.get` RPC returns as measured; on 0.2.0-rc.1 it passes the new compatibility gate and loads normally; 0.2.1-rc.1 passes the gate and 0.2.1-rc.2 passes the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**. The current suite runs 84 tests, all passing.
+v0.3.9 targets DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passes; on 0.1.7-rc.2 the `manager.state.get` RPC returns as measured; on 0.2.0-rc.1 it passes the new compatibility gate and loads normally; 0.2.1-rc.1 passes the gate and 0.2.1-rc.2 passes the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**. The current suite runs 89 tests, all passing.
 
 ## 📄 许可证 / License
 

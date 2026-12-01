@@ -61,6 +61,8 @@ test('__logic is exported from the bundle', () => {
   for (const fn of [
     'filterCandidates', 'filterMembers', 'toggleInSet', 'selectAllFiltered', 'clearAllFiltered',
     'toggleAllMembers', 'addSelectedToGroup', 'removeSelectedFromGroup',
+    'normalizeOverride', 'sessionOverrideDraft', 'isSessionUnavailable', 'toggleGroupId',
+    'sessionSelectionDirty', 'rpcFailure',
   ]) {
     assert.equal(typeof plugin.__logic[fn], 'function', `${fn} exported`);
   }
@@ -122,4 +124,57 @@ test('addSelectedToGroup: appends selected names without duplicates', () => {
 test('removeSelectedFromGroup: removes exactly the selected names', () => {
   const { removeSelectedFromGroup } = evaluateBundle().__logic;
   assert.deepEqual(removeSelectedFromGroup(['alpha', 'beta', 'gamma'], new Set(['beta'])), ['alpha', 'gamma']);
+});
+
+test('normalizeOverride: drops deleted ids, dedupes, and keeps order', () => {
+  const { normalizeOverride } = evaluateBundle().__logic;
+  const groups = [{ id: 'a', enabled: true }, { id: 'b', enabled: false }];
+  assert.deepEqual(normalizeOverride(['b', 'gone', 'b', 'a'], groups), ['b', 'a']);
+  assert.deepEqual(normalizeOverride([], groups), []);
+  assert.equal(normalizeOverride(null, groups), null, 'null means inherit');
+  assert.equal(normalizeOverride(undefined, groups), null);
+});
+
+test('sessionOverrideDraft: an inherited session starts from the global enabled groups', () => {
+  const { sessionOverrideDraft } = evaluateBundle().__logic;
+  const groups = [
+    { id: 'a', enabled: true },
+    { id: 'b', enabled: false },
+    { id: 'c', enabled: true },
+  ];
+  assert.deepEqual(sessionOverrideDraft(null, groups), ['a', 'c']);
+  assert.deepEqual(sessionOverrideDraft(['b'], groups), ['b']);
+  assert.deepEqual(sessionOverrideDraft([], groups), []);
+});
+
+test('isSessionUnavailable: only a not-found rejection degrades to read-only', () => {
+  const { isSessionUnavailable } = evaluateBundle().__logic;
+  assert.equal(isSessionUnavailable(Object.assign(new Error('gone'), { code: 'not-found' })), true);
+  assert.equal(isSessionUnavailable(Object.assign(new Error('bad'), { code: 'invalid-args' })), false);
+  assert.equal(isSessionUnavailable(new Error('plain')), false);
+  assert.equal(isSessionUnavailable(null), false);
+});
+
+test('rpcFailure: keeps the legacy message and exposes code and fields', () => {
+  const { rpcFailure, isSessionUnavailable } = evaluateBundle().__logic;
+  const error = rpcFailure({ ok: false, error: 'session "gone" is not live', code: 'not-found', fields: { sessionId: 'gone' } }, 'manager.session.get');
+  assert.equal(error.message, 'session "gone" is not live');
+  assert.equal(error.code, 'not-found');
+  assert.deepEqual(error.fields, { sessionId: 'gone' });
+  assert.equal(isSessionUnavailable(error), true, 'the degraded branch sees the host code');
+  const plain = rpcFailure({ ok: false, error: 'boom' }, 'manager.state.get');
+  assert.equal(plain.message, 'boom');
+  assert.equal(plain.code, undefined);
+});
+
+test('toggleGroupId and sessionSelectionDirty drive the local draft', () => {
+  const { toggleGroupId, sessionSelectionDirty } = evaluateBundle().__logic;
+  assert.deepEqual(toggleGroupId(['a'], 'b'), ['a', 'b']);
+  assert.deepEqual(toggleGroupId(['a', 'b'], 'a'), ['b']);
+  assert.equal(sessionSelectionDirty(true, ['a'], true, ['a']), false, 'inherit with no switch change is clean');
+  assert.equal(sessionSelectionDirty(true, ['a'], false, ['a']), true, 'switching to override is dirty');
+  assert.equal(sessionSelectionDirty(false, ['a'], false, ['a']), false);
+  assert.equal(sessionSelectionDirty(false, ['a'], false, ['a', 'b']), true);
+  assert.equal(sessionSelectionDirty(false, ['a', 'b'], false, ['a']), true);
+  assert.equal(sessionSelectionDirty(false, [], false, []), false);
 });

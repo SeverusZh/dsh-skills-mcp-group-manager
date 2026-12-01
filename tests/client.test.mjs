@@ -72,7 +72,7 @@ test('bundle registers under the package id and exports a plugin face', () => {
   assert.deepEqual(plugin.inject, ['slots', 'locale']);
 });
 
-test('apply() wires locale, stylesheet, and both slot registrations', () => {
+test('apply() wires locale, stylesheet, and all slot registrations', () => {
   const { plugin, styleTags } = evaluateBundle();
   const localeRegs = [];
   const slotInjects = [];
@@ -104,12 +104,15 @@ test('apply() wires locale, stylesheet, and both slot registrations', () => {
   assert.equal(typeof localeRegs[0].dicts.en, 'object');
   assert.equal(localeRegs[0].dicts.zh['panel.title'], 'MCP 与 Skills 管理');
   assert.equal(localeRegs[0].dicts.en['panel.title'], 'MCP & Skills manager');
+  assert.equal(localeRegs[0].dicts.zh['session.follow'], '跟随全局分组');
+  assert.equal(localeRegs[0].dicts.en['session.follow'], 'Follow global groups');
 
   // stylesheet: one style tag, fiber-scoped disposer removes it
   assert.equal(styleTags.length, 1);
   assert.equal(styleTags[0].dataset.plugin, 'dsh-skills-mcp-group-manager');
   assert.equal(styleTags[0].dataset.pluginCss, 'dsh-skills-mcp-group-manager/panel.css');
   assert.ok(styleTags[0].textContent.includes('.msm-panel'));
+  assert.ok(styleTags[0].textContent.includes('.msm-session-popover'));
   assert.ok(styleTags[0].textContent.includes('var(--dsw-alias-'));
   // regression guard: the client must never mutate product layout via
   // `data-phase` selectors or root CSS variables (caused app-wide flicker
@@ -121,13 +124,14 @@ test('apply() wires locale, stylesheet, and both slot registrations', () => {
   styleEffect.disposer();
   assert.equal(styleTags.length, 0, 'stylesheet disposer removes the tag');
 
-  // slot declarations: panel (overlay) + header toggle only
+  // slot declarations: management panel, session popover, header button
   assert.deepEqual(slotInjects.map((entry) => entry.key), [
+    'shell.overlay',
     'shell.overlay',
     'conversation.session.header.actions',
   ]);
   for (const { callback } of slotInjects) callback();
-  assert.equal(slotRegs.length, 2);
+  assert.equal(slotRegs.length, 3);
 
   const panel = slotRegs.find((entry) => entry.options.id === 'mcp-skill-manager-panel');
   assert.ok(panel, 'panel registration present');
@@ -141,4 +145,11 @@ test('apply() wires locale, stylesheet, and both slot registrations', () => {
   assert.equal(toggle.options.name, 'conversation.session.header.actions');
   assert.equal(toggle.options.order, 10);
   assert.equal(typeof toggle.component, 'function');
+
+  const session = slotRegs.find((entry) => entry.options.id === 'mcp-skill-manager-session-popover');
+  assert.ok(session, 'session popover registration present');
+  assert.equal(session.options.name, 'shell.overlay');
+  assert.equal(session.options.order, 71);
+  assert.equal(session.options.locale, 'mcp-skill-manager');
+  assert.equal(typeof session.component, 'function');
 });
