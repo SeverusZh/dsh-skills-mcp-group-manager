@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - RPC 路由校验请求来源：仅放行无 Origin、回环 Origin 或与请求 Host 同源的 Origin，
   拒绝 `null` 与 userinfo 走私，跨源返回 403 `forbidden-origin`。该改动为纵深防御。
+- 收紧 RPC 来源守卫：回环 Origin 不再按任意端口放行，改为与请求 Host 同
+  authority 比较；同 host 不同 scheme 保持放行，以支持反向代理终止 TLS。
 
 ## 0.4.1 - 2026-11-29
 

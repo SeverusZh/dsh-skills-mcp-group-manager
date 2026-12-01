@@ -762,12 +762,23 @@ test('RPC route rejects cross-origin requests with forbidden-origin', async () =
   assert.equal(res.code, 'forbidden-origin');
   assert.equal(typeof res.error, 'string', 'the rejection uses the shared error envelope');
 
-  // The loopback-served GUI stays allowed on any loopback spelling.
-  for (const origin of ['http://127.0.0.1:3080', 'http://localhost:3080', 'http://[::1]:3080']) {
-    const allowed = await callRpc(routes, 'manager.state.get', {}, { headers: { origin } });
-    assert.equal(allowed.status, 200, `${origin} is loopback`);
+  // Loopback is same-authority too: the Host must name the same host and port.
+  for (const [origin, host] of [
+    ['http://127.0.0.1:3080', '127.0.0.1:3080'],
+    ['http://localhost:3080', 'localhost:3080'],
+    ['http://[::1]:3080', '[::1]:3080'],
+  ]) {
+    const allowed = await callRpc(routes, 'manager.state.get', {}, { headers: { origin, host } });
+    assert.equal(allowed.status, 200, `${origin} with Host ${host} is same-authority`);
     assert.equal(allowed.ok, true);
   }
+
+  // Another local port is a different authority and is refused.
+  const crossPort = await callRpc(routes, 'manager.state.get', {}, {
+    headers: { origin: 'http://127.0.0.1:4567', host: '127.0.0.1:3080' },
+  });
+  assert.equal(crossPort.status, 403, 'a loopback origin on another port is rejected');
+  assert.equal(crossPort.code, 'forbidden-origin');
 
   // An Origin that matches the request Host is same-origin.
   const sameOrigin = await callRpc(routes, 'manager.state.get', {}, {
@@ -807,7 +818,7 @@ test('RPC route rejects cross-origin requests with forbidden-origin', async () =
   }
 });
 
-test('RPC origin guard handles merged origins, a missing Host, loopback ports, and IPv6', async () => {
+test('RPC origin guard handles merged origins, a missing Host, and loopback authority', async () => {
   const { ctx, effects, routes } = fakeCtx({ webServer: true });
   apply(ctx, {});
   effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
@@ -824,15 +835,32 @@ test('RPC origin guard handles merged origins, a missing Host, loopback ports, a
   assert.equal(res.status, 403);
   assert.equal(res.code, 'forbidden-origin');
 
-  // Loopback origins stay allowed on a non-default port.
-  res = await callRpc(routes, 'manager.state.get', {}, { headers: { origin: 'http://127.0.0.1:4567' } });
+  // A loopback origin on the same port as the Host is allowed.
+  res = await callRpc(routes, 'manager.state.get', {}, {
+    headers: { origin: 'http://127.0.0.1:4567', host: '127.0.0.1:4567' },
+  });
   assert.equal(res.status, 200);
   assert.equal(res.ok, true);
 
-  // Node's URL hostname for IPv6 keeps the brackets.
-  res = await callRpc(routes, 'manager.state.get', {}, { headers: { origin: 'http://[::1]:4567' } });
+  // The same loopback host on a different port is a different authority.
+  res = await callRpc(routes, 'manager.state.get', {}, {
+    headers: { origin: 'http://127.0.0.1:4567', host: '127.0.0.1:3080' },
+  });
+  assert.equal(res.status, 403);
+  assert.equal(res.code, 'forbidden-origin');
+
+  // IPv6 loopback follows the same rule; Node's URL hostname keeps the brackets.
+  res = await callRpc(routes, 'manager.state.get', {}, {
+    headers: { origin: 'http://[::1]:4567', host: '[::1]:4567' },
+  });
   assert.equal(res.status, 200);
   assert.equal(res.ok, true);
+
+  res = await callRpc(routes, 'manager.state.get', {}, {
+    headers: { origin: 'http://[::1]:4567', host: '[::1]:3080' },
+  });
+  assert.equal(res.status, 403);
+  assert.equal(res.code, 'forbidden-origin');
 });
 
 test('cleanup effect disposes every tool registration (no tool leaks on unload)', () => {

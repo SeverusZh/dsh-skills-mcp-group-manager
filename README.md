@@ -88,6 +88,10 @@ RPC 失败信封保留 `error` 字符串，并附 `code` 与可选的 `fields`�
 | `unknown-method` | 未知 RPC 方法 | 请求的 RPC `method` 未注册，如方法名拼写错误或旧客户端调用已移除的方法 |
 | `internal` | 未分类的内部错误 | 非 `McpError` 的其他失败，如状态读写失败或请求体 JSON 解析失败 |
 
+## 🛡️ 安全边界 / Security Boundary
+
+RPC 来源守卫按同 authority 放行：无 Origin 的请求放行；带 Origin 的请求必须与请求 Host 的 host 与 port 一致，默认端口与尾点先归一化，回环地址也不再按任意端口放行。比较不包含 scheme，因此同 host 不同 scheme 的请求会被接受，这是为支持在反向代理终止 TLS 的部署而保留的取舍；DNS 重绑定防护依赖平台层的 Host 栅栏，本守卫只作纵深防御，不能替代平台策略或反向代理。
+
 ## 🧩 兼容性 / Compatibility
 
 DSH 0.2.1 起兼容门禁优先读取 `engines.dsh`。本插件声明 **`engines.dsh: ">=0.2.3-alpha.3"`**，dsh-mcp-client / dsh-tools peer 同步收敛到 `>=0.2.3-alpha.3`，并已核对：
