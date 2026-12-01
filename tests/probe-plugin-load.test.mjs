@@ -40,6 +40,8 @@ const MANAGER_TOOL_NAMES = [
   'manager_groups_add_skill',
   'manager_groups_remove_skill',
   'manager_skills_list',
+  'manager_session_get',
+  'manager_session_set',
   'manager_mcp_list',
   'manager_mcp_toggle',
   'manager_mcp_add',

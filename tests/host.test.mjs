@@ -9,11 +9,13 @@ import {
   addSkillsToGroup,
   denyNamesForDisabled,
   enabledSkillNames,
+  enabledSkillNamesFor,
   groupById,
   isValidServerName,
   mcpClientConfig,
   mcpServerByName,
   removeSkillsFromGroup,
+  sessionSelection,
   snapshotState,
   toolsOfServer,
   validateMcpServerInput,
@@ -46,6 +48,62 @@ test('enabledSkillNames: disabled groups contribute nothing', () => {
 
 test('enabledSkillNames: empty state yields empty set', () => {
   assert.equal(enabledSkillNames(emptyState()).size, 0);
+});
+
+test('enabledSkillNamesFor: an override replaces the global union per session', () => {
+  const state = {
+    groups: [
+      { id: 'a', name: 'A', enabled: true, skills: ['skill-a'] },
+      { id: 'b', name: 'B', enabled: false, skills: ['skill-b'] },
+    ],
+    sessions: {
+      s1: { enabledGroupIds: ['b'] },
+      s2: { enabledGroupIds: ['a', 'b'] },
+      s3: { enabledGroupIds: [] },
+    },
+    mcp: [],
+  };
+  assert.deepEqual([...enabledSkillNamesFor(state, 's1')], ['skill-b'], 'an override enables a globally disabled group for that session only');
+  assert.deepEqual([...enabledSkillNamesFor(state, 's2')].sort(), ['skill-a', 'skill-b']);
+  assert.deepEqual([...enabledSkillNamesFor(state, 's3')], [], 'an empty override injects nothing');
+  assert.deepEqual([...enabledSkillNamesFor(state, 'missing')], ['skill-a'], 'a session without an entry follows the global union');
+
+  const withDeleted = {
+    ...state,
+    sessions: { s4: { enabledGroupIds: ['gone', 'a'] } },
+  };
+  assert.deepEqual([...enabledSkillNamesFor(withDeleted, 's4')], ['skill-a'], 'ids of deleted groups are dropped on read');
+});
+
+test('sessionSelection: reports inherit versus override and the effective ids', () => {
+  const state = {
+    groups: [
+      { id: 'a', name: 'A', enabled: true, skills: [] },
+      { id: 'b', name: 'B', enabled: false, skills: [] },
+    ],
+    sessions: {
+      s1: { enabledGroupIds: ['b'] },
+      s2: { enabledGroupIds: [] },
+      s3: { enabledGroupIds: ['gone', 'a'] },
+    },
+    mcp: [],
+  };
+  assert.deepEqual(sessionSelection(state, 'missing'), {
+    override: null,
+    effectiveGroupIds: ['a'],
+  });
+  assert.deepEqual(sessionSelection(state, 's1'), {
+    override: { enabledGroupIds: ['b'] },
+    effectiveGroupIds: ['b'],
+  });
+  assert.deepEqual(sessionSelection(state, 's2'), {
+    override: { enabledGroupIds: [] },
+    effectiveGroupIds: [],
+  });
+  assert.deepEqual(sessionSelection(state, 's3'), {
+    override: { enabledGroupIds: ['a'] },
+    effectiveGroupIds: ['a'],
+  }, 'deleted ids are filtered from the reported override');
 });
 
 test('groupById / mcpServerByName find entries and miss cleanly', () => {
@@ -184,17 +242,22 @@ test('mcpClientConfig: stdio and http config shapes', () => {
 test('snapshotState: fresh JSON copies, no shared references', () => {
   const state = {
     groups: [{ id: 'g1', name: 'G1', enabled: true, skills: ['s1'] }],
+    sessions: { s1: { enabledGroupIds: ['g1'] } },
     mcp: [{ serverName: 'srv', transport: 'stdio', command: 'npx', args: ['a'], env: { K: 'v' }, enabled: true, addedByUser: true }],
   };
   const snap = snapshotState(state);
   assert.deepEqual(snap, state);
   assert.notEqual(snap.groups, state.groups);
   assert.notEqual(snap.groups[0].skills, state.groups[0].skills);
+  assert.notEqual(snap.sessions, state.sessions);
+  assert.notEqual(snap.sessions.s1.enabledGroupIds, state.sessions.s1.enabledGroupIds);
   assert.notEqual(snap.mcp[0].args, state.mcp[0].args);
   assert.notEqual(snap.mcp[0].env, state.mcp[0].env);
   // mutating the snapshot must not touch the source
   snap.groups[0].skills.push('s2');
+  snap.sessions.s1.enabledGroupIds.push('g2');
   assert.deepEqual(state.groups[0].skills, ['s1']);
+  assert.deepEqual(state.sessions.s1.enabledGroupIds, ['g1']);
 });
 
 test('addSkillsToGroup: appends multiple names in one immutable update, deduped', () => {

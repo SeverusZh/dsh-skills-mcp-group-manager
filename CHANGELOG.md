@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 技能挑选器覆盖全部已注册工作区：并集 `workspaceRegistry.list()` 的工作区目录与
   活动 agent 的 cwd，按技能名去重；单工作区读取失败仅告警跳过，枚举并发执行。
   `workspaceRegistry` 保持可选访问，不再作为必需注入。
+- 会话级分组覆盖：`sessions[sessionId].enabledGroupIds` 替换该会话的全局启用
+  集合，支持继承、覆盖与清除；新增 `manager_session_get/set` 工具与
+  `manager.session.get/set` RPC，旧状态文件无 `sessions` 字段时无损迁移。
 - RPC 失败信封新增稳定错误码与可选字段：`McpError(code, message, fields)` 区分
   `invalid-args` / `not-found`，同时保留旧 `error` 字符串；group 参数校验与未知
   id 错误携带字段级细节。
