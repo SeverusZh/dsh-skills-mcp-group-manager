@@ -147,11 +147,16 @@ test('sessionOverrideDraft: an inherited session starts from the global enabled 
   assert.deepEqual(sessionOverrideDraft([], groups), []);
 });
 
-test('isSessionUnavailable: only a not-found rejection degrades to read-only', () => {
+test('isSessionUnavailable: only a not-found for this session degrades to read-only', () => {
   const { isSessionUnavailable } = evaluateBundle().__logic;
-  assert.equal(isSessionUnavailable(Object.assign(new Error('gone'), { code: 'not-found' })), true);
+  const sessionGone = Object.assign(new Error('gone'), { code: 'not-found', fields: { sessionId: 's1' } });
+  assert.equal(isSessionUnavailable(sessionGone, 's1'), true);
+  assert.equal(isSessionUnavailable(sessionGone, 's2'), false, 'another session rejection is not this session');
+  const groupGone = Object.assign(new Error('group gone'), { code: 'not-found', fields: { groupId: 'g1' } });
+  assert.equal(isSessionUnavailable(groupGone, 's1'), false, 'a missing group is not an archived session');
   assert.equal(isSessionUnavailable(Object.assign(new Error('bad'), { code: 'invalid-args' })), false);
   assert.equal(isSessionUnavailable(new Error('plain')), false);
+  assert.equal(isSessionUnavailable(Object.assign(new Error('no fields'), { code: 'not-found' })), false);
   assert.equal(isSessionUnavailable(null), false);
 });
 
@@ -161,7 +166,7 @@ test('rpcFailure: keeps the legacy message and exposes code and fields', () => {
   assert.equal(error.message, 'session "gone" is not live');
   assert.equal(error.code, 'not-found');
   assert.deepEqual(error.fields, { sessionId: 'gone' });
-  assert.equal(isSessionUnavailable(error), true, 'the degraded branch sees the host code');
+  assert.equal(isSessionUnavailable(error, 'gone'), true, 'the degraded branch sees the host code');
   const plain = rpcFailure({ ok: false, error: 'boom' }, 'manager.state.get');
   assert.equal(plain.message, 'boom');
   assert.equal(plain.code, undefined);
