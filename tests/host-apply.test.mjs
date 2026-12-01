@@ -65,10 +65,10 @@ function skillEntry(name) {
 }
 
 /** Invoke the registered RPC route; returns the status plus the decoded envelope. */
-async function callRpc(routes, method, args) {
+async function callRpc(routes, method, args, options = {}) {
   assert.equal(routes.length, 1, 'exactly one RPC route registered');
   const req = [Buffer.from(JSON.stringify({ method, args: args ?? {} }))];
-  req.headers = {};
+  req.headers = options.headers ?? {};
   let status;
   let body;
   const res = {
@@ -334,6 +334,64 @@ test('RPC failures keep the legacy error string and add a stable code', async ()
   assert.equal(res.status, 400);
   assert.equal(res.code, 'unknown-method');
   assert.equal(typeof res.error, 'string');
+});
+
+test('RPC route rejects cross-origin requests with forbidden-origin', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  // A browser cross-site POST names the attacker in Origin and is refused
+  // before the method table runs.
+  let res = await callRpc(routes, 'manager.state.get', {}, { headers: { origin: 'https://evil.example' } });
+  assert.equal(res.status, 403);
+  assert.equal(res.ok, false);
+  assert.equal(res.code, 'forbidden-origin');
+  assert.equal(typeof res.error, 'string', 'the rejection uses the shared error envelope');
+
+  // The loopback-served GUI stays allowed on any loopback spelling.
+  for (const origin of ['http://127.0.0.1:3080', 'http://localhost:3080', 'http://[::1]:3080']) {
+    const allowed = await callRpc(routes, 'manager.state.get', {}, { headers: { origin } });
+    assert.equal(allowed.status, 200, `${origin} is loopback`);
+    assert.equal(allowed.ok, true);
+  }
+
+  // An Origin that matches the request Host is same-origin.
+  const sameOrigin = await callRpc(routes, 'manager.state.get', {}, {
+    headers: { origin: 'http://dsh.example:3080', host: 'DSH.example:3080' },
+  });
+  assert.equal(sameOrigin.status, 200);
+  assert.equal(sameOrigin.ok, true);
+
+  // Default ports and a trailing host dot are normalized before comparison.
+  for (const [origin, host] of [
+    ['https://dsh.example:443', 'dsh.example:443'],
+    ['http://dsh.example', 'dsh.example:80'],
+    ['http://dsh.example', 'dsh.example.'],
+  ]) {
+    const allowed = await callRpc(routes, 'manager.state.get', {}, { headers: { origin, host } });
+    assert.equal(allowed.status, 200, `${origin} with Host ${host} is same-origin`);
+    assert.equal(allowed.ok, true);
+  }
+
+  // A non-default port still separates origins.
+  const wrongPort = await callRpc(routes, 'manager.state.get', {}, {
+    headers: { origin: 'https://dsh.example', host: 'dsh.example:8443' },
+  });
+  assert.equal(wrongPort.status, 403);
+  assert.equal(wrongPort.code, 'forbidden-origin');
+
+  // Non-browser callers (curl, other plugins) send no Origin.
+  const noOrigin = await callRpc(routes, 'manager.state.get', {});
+  assert.equal(noOrigin.status, 200);
+  assert.equal(noOrigin.ok, true);
+
+  // The literal null Origin and userinfo smuggling are never allowed.
+  for (const origin of ['null', 'http://evil.example@127.0.0.1:3080']) {
+    const denied = await callRpc(routes, 'manager.state.get', {}, { headers: { origin } });
+    assert.equal(denied.status, 403, `${origin} is rejected`);
+    assert.equal(denied.code, 'forbidden-origin');
+  }
 });
 
 test('cleanup effect disposes every tool registration (no tool leaks on unload)', () => {

@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### 新增
+
+- 技能挑选器覆盖全部已注册工作区：并集 `workspaceRegistry.list()` 的工作区目录与
+  活动 agent 的 cwd，按技能名去重；单工作区读取失败仅告警跳过，枚举并发执行。
+  `workspaceRegistry` 保持可选访问，不再作为必需注入。
+- RPC 失败信封新增稳定错误码与可选字段：`McpError(code, message, fields)` 区分
+  `invalid-args` / `not-found`，同时保留旧 `error` 字符串；group 参数校验与未知
+  id 错误携带字段级细节。
+
+### 安全
+
+- RPC 路由校验请求来源：仅放行无 Origin、回环 Origin 或与请求 Host 同源的 Origin，
+  拒绝 `null` 与 userinfo 走私，跨源返回 403 `forbidden-origin`。该改动为纵深防御。
+
 ## 0.4.1 - 2026-11-29
 
 ### 修复
