@@ -17,15 +17,16 @@ import assert from 'node:assert/strict';
 import { apply } from '../lib/index.js';
 
 /** Minimal fake ctx capturing every registration the host half performs. */
-function fakeCtx() {
+function fakeCtx(options = {}) {
   const tools = [];
   const toolDisposers = [];
   const effects = [];
   const listeners = [];
   const providers = [];
   const schemas = [];
+  const warnings = [];
   const ctx = {
-    logger: { warn() {}, error() {}, info() {} },
+    logger: { warn(message) { warnings.push(message); }, error() {}, info() {} },
     tools: {
       register(def) {
         tools.push(def);
@@ -43,10 +44,18 @@ function fakeCtx() {
     loader: { entries() { return []; } },
     on(name, listener) { listeners.push({ name, listener }); return () => {}; },
     effect(callback, label) { effects.push({ callback, label }); return () => {}; },
-    get() { return undefined; },
+    get(key) {
+      if (key === 'workspaceRegistry') return options.workspaceRegistry;
+      return undefined;
+    },
     plugin() { throw new Error('ctx.plugin should not be called in this test'); },
   };
-  return { ctx, tools, toolDisposers, effects, listeners, providers };
+  return { ctx, tools, toolDisposers, effects, listeners, providers, warnings };
+}
+
+/** Minimal skill summary as returned by the agent/host catalog views. */
+function skillEntry(name) {
+  return { name, description: `desc-${name}`, invocation: { modelInvocable: true, userInvocable: true } };
 }
 
 test('apply() registers all 12 manager_* tools synchronously', () => {
@@ -168,6 +177,89 @@ test('manager_skills_list falls back to the host view when no agent resolves ski
   const tool = tools.find((entry) => entry.name === 'manager_skills_list');
   const out = await tool.execute({});
   assert.deepEqual(out.skills.map((skill) => skill.name), ['host-skill']);
+});
+
+test('manager_skills_list unions every registered workspace with the live agent catalog', async () => {
+  const { ctx, tools } = fakeCtx({
+    workspaceRegistry: { list: () => [{ path: '/ws/a' }, { path: '/ws/b' }, { path: '/ws/c' }] },
+  });
+  const hostCalls = [];
+  ctx.skills.list = async (listOptions) => {
+    hostCalls.push(listOptions?.cwd);
+    if (listOptions?.cwd === '/ws/b') return [skillEntry('shared'), skillEntry('only-b')];
+    if (listOptions?.cwd === '/ws/c') return [skillEntry('shared')];
+    return [];
+  };
+  const agentSkills = {
+    registerProvider() { return () => {}; },
+    async list({ scope, cwd }) {
+      assert.equal(scope, agent, 'live agent views keep their scope');
+      assert.equal(cwd, '/ws/a', 'live agent views keep the agent cwd');
+      return [skillEntry('shared'), skillEntry('agent-only')];
+    },
+  };
+  const agent = {
+    id: 'agent-1',
+    ctx: { get: (key) => (key === 'skills' ? agentSkills : undefined) },
+    session: { header: { cwd: '/ws/a' } },
+  };
+  ctx.agents.list = () => [agent];
+  apply(ctx, {});
+  const tool = tools.find((entry) => entry.name === 'manager_skills_list');
+  const out = await tool.execute({});
+  assert.deepEqual(
+    out.skills.map((skill) => skill.name).sort(),
+    ['agent-only', 'only-b', 'shared'],
+    'workspaces and the live agent merge by name',
+  );
+  assert.deepEqual(
+    hostCalls,
+    ['/ws/b', '/ws/c'],
+    'a workspace already covered by a live agent is not collected twice',
+  );
+});
+
+test('manager_skills_list skips an unreadable workspace and keeps the rest', async () => {
+  const { ctx, tools, warnings } = fakeCtx({
+    workspaceRegistry: { list: () => [{ path: '/ws/bad' }, { path: '/ws/good' }] },
+  });
+  ctx.skills.list = async (listOptions) => {
+    if (listOptions?.cwd === '/ws/bad') throw new Error('EACCES');
+    return [skillEntry('only-good')];
+  };
+  apply(ctx, {});
+  const tool = tools.find((entry) => entry.name === 'manager_skills_list');
+  const out = await tool.execute({});
+  assert.deepEqual(out.skills.map((skill) => skill.name), ['only-good']);
+  assert.equal(
+    warnings.filter((message) => String(message).includes('/ws/bad')).length,
+    1,
+    'the failed workspace is reported once and skipped',
+  );
+});
+
+test('manager_skills_list keeps the live-agent view when workspaceRegistry is absent', async () => {
+  const { ctx, tools } = fakeCtx();
+  let hostCalls = 0;
+  ctx.skills.list = async () => {
+    hostCalls += 1;
+    return [skillEntry('host-skill')];
+  };
+  const agentSkills = {
+    registerProvider() { return () => {}; },
+    async list() { return [skillEntry('agent-skill')]; },
+  };
+  const agent = {
+    id: 'agent-1',
+    ctx: { get: (key) => (key === 'skills' ? agentSkills : undefined) },
+    session: { header: { cwd: '/ws/a' } },
+  };
+  ctx.agents.list = () => [agent];
+  apply(ctx, {});
+  const tool = tools.find((entry) => entry.name === 'manager_skills_list');
+  const out = await tool.execute({});
+  assert.deepEqual(out.skills.map((skill) => skill.name), ['agent-skill']);
+  assert.equal(hostCalls, 0, 'no workspace pass and no fallback while the agent view yields skills');
 });
 
 test('cleanup effect disposes every tool registration (no tool leaks on unload)', () => {
