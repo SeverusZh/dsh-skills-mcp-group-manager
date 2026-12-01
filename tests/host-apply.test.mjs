@@ -428,6 +428,14 @@ test('MCP toggle reports structured invalid-args and not-found', async () => {
   assert.equal(res.code, 'invalid-args');
   assert.deepEqual(res.fields, { enabled: 'yes' });
 
+  res = await callRpc(routes, 'manager.mcp.toggle', { serverName: 'bad name', enabled: true });
+  assert.equal(res.code, 'invalid-args', 'a malformed serverName is an argument error, not a missing server');
+  assert.deepEqual(res.fields, { serverName: 'bad name' });
+
+  res = await callRpc(routes, 'manager.mcp.toggle', { serverName: '', enabled: true });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { serverName: 'empty' });
+
   res = await callRpc(routes, 'manager.mcp.toggle', { enabled: true });
   assert.equal(res.code, 'invalid-args');
   assert.deepEqual(res.fields, { serverName: 'missing' });
@@ -454,10 +462,60 @@ test('MCP add and remove report structured argument errors', async () => {
   assert.equal(res.code, 'invalid-args');
   assert.deepEqual(res.fields, { serverName: 'missing' });
 
+  res = await callRpc(routes, 'manager.mcp.remove', { serverName: 'bad name' });
+  assert.equal(res.code, 'invalid-args', 'a malformed serverName is an argument error, not a missing server');
+  assert.deepEqual(res.fields, { serverName: 'bad name' });
+
   res = await callRpc(routes, 'manager.mcp.remove', { serverName: 'ghost' });
   assert.equal(res.code, 'not-found');
   assert.deepEqual(res.fields, { serverName: 'ghost' });
   assert.equal(typeof res.error, 'string', 'the legacy error string is kept');
+});
+
+test('duplicate MCP add reports invalid-args with the server name', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  let res = await callRpc(routes, 'manager.mcp.add', { serverName: 'demo', transport: 'stdio', command: 'demo-cmd' });
+  assert.equal(res.ok, true);
+  res = await callRpc(routes, 'manager.mcp.add', { serverName: 'demo', transport: 'stdio', command: 'demo-cmd' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { serverName: 'demo' });
+});
+
+test('adding a profile-configured MCP server reports invalid-args', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  ctx.loader.entries = () => [{
+    options: {
+      name: '@deepseek-ai/dsh-mcp-client',
+      config: { serverName: 'profile-srv', transport: 'stdio', command: 'profile-cmd' },
+    },
+  }];
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  const res = await callRpc(routes, 'manager.mcp.add', { serverName: 'profile-srv', transport: 'stdio', command: 'dup-cmd' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { serverName: 'profile-srv' });
+});
+
+test('removing a profile-configured MCP server reports invalid-args', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  ctx.loader.entries = () => [{
+    options: {
+      name: '@deepseek-ai/dsh-mcp-client',
+      config: { serverName: 'profile-srv', transport: 'stdio', command: 'profile-cmd' },
+    },
+  }];
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  let res = await callRpc(routes, 'manager.mcp.toggle', { serverName: 'profile-srv', enabled: true });
+  assert.equal(res.ok, true);
+  res = await callRpc(routes, 'manager.mcp.remove', { serverName: 'profile-srv' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { serverName: 'profile-srv' });
 });
 
 test('unknown group references report not-found with the group id', async () => {
