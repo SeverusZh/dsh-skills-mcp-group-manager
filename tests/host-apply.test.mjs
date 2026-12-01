@@ -12,9 +12,31 @@
  * wired plugin and any error surfaces as a normal loader failure instead of
  * an unhandled rejection.
  */
-import test from 'node:test';
+import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { apply } from '../lib/index.js';
+
+// Every test applies the plugin against a fresh plugin state directory, so a
+// test never reads or writes the developer's real state file.
+let stateHome;
+let previousHome;
+
+beforeEach(async () => {
+  previousHome = process.env.DSH_HOME;
+  stateHome = await mkdtemp(join(tmpdir(), 'msm-host-apply-'));
+  process.env.DSH_HOME = stateHome;
+});
+
+afterEach(async () => {
+  if (stateHome !== undefined) await rm(stateHome, { recursive: true, force: true });
+  stateHome = undefined;
+  if (previousHome === undefined) delete process.env.DSH_HOME;
+  else process.env.DSH_HOME = previousHome;
+  previousHome = undefined;
+});
 
 /** Minimal fake ctx capturing every registration the host half performs. */
 function fakeCtx(options = {}) {
@@ -64,6 +86,11 @@ function skillEntry(name, description = `desc-${name}`) {
   return { name, description, invocation: { modelInvocable: true, userInvocable: true } };
 }
 
+/** Minimal live agent: a session id with no host skill service. */
+function liveAgent(id) {
+  return { id, ctx: { get() { return undefined; } } };
+}
+
 /** Invoke the registered RPC route; returns the status plus the decoded envelope. */
 async function callRpc(routes, method, args, options = {}) {
   assert.equal(routes.length, 1, 'exactly one RPC route registered');
@@ -79,7 +106,7 @@ async function callRpc(routes, method, args, options = {}) {
   return { status, ...JSON.parse(body) };
 }
 
-test('apply() registers all 12 manager_* tools synchronously', () => {
+test('apply() registers all 14 manager_* tools synchronously', () => {
   const { ctx, tools } = fakeCtx();
   const result = apply(ctx, {});
   // The contract: after apply() RETURNS (not after a microtask), every tool
@@ -87,11 +114,13 @@ test('apply() registers all 12 manager_* tools synchronously', () => {
   // because the registrations happen after the first await.
   assert.equal(typeof result?.then, 'undefined', 'apply() must be synchronous (no promise)');
   const names = tools.map((tool) => tool.name);
+  assert.equal(names.length, 14, 'exactly the manager tools are registered');
   for (const expected of [
     'manager_groups_list', 'manager_groups_create', 'manager_groups_delete',
     'manager_groups_rename', 'manager_groups_set_enabled', 'manager_groups_add_skill',
-    'manager_groups_remove_skill', 'manager_skills_list', 'manager_mcp_list',
-    'manager_mcp_toggle', 'manager_mcp_add', 'manager_mcp_remove',
+    'manager_groups_remove_skill', 'manager_skills_list', 'manager_session_get',
+    'manager_session_set', 'manager_mcp_list', 'manager_mcp_toggle',
+    'manager_mcp_add', 'manager_mcp_remove',
   ]) {
     assert.ok(names.includes(expected), `tool ${expected} registered synchronously`);
   }
@@ -151,7 +180,7 @@ test('apply() tolerates live agents whose ctx resolves skills only via get()', (
   assert.equal(provider.name, 'skill-manager-filter');
   assert.equal(typeof provider.list, 'function');
   assert.equal(typeof provider.get, 'function');
-  assert.ok(tools.length >= 12, 'tools still registered');
+  assert.ok(tools.length >= 14, 'tools still registered');
 });
 
 test('manager_skills_list merges agent-plane catalogs (user-dsh skills visible)', async () => {
@@ -532,6 +561,194 @@ test('unknown group references report not-found with the group id', async () => 
   }
 });
 
+test('manager.session.get and set classify bad arguments and unknown entities', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  ctx.agents.list = () => [liveAgent('s1'), liveAgent('s2')];
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  let res = await callRpc(routes, 'manager.session.get', {});
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { sessionId: 'missing' });
+
+  res = await callRpc(routes, 'manager.session.set', { sessionId: 's1', enabledGroupIds: 'all' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { enabledGroupIds: 'all' });
+
+  res = await callRpc(routes, 'manager.session.set', { sessionId: 's1' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { enabledGroupIds: 'missing' });
+
+  res = await callRpc(routes, 'manager.session.get', { sessionId: 'ghost' });
+  assert.equal(res.code, 'not-found');
+  assert.deepEqual(res.fields, { sessionId: 'ghost' });
+
+  res = await callRpc(routes, 'manager.session.set', { sessionId: 'ghost', enabledGroupIds: null });
+  assert.equal(res.code, 'not-found');
+  assert.deepEqual(res.fields, { sessionId: 'ghost' });
+
+  await callRpc(routes, 'manager.groups.create', { name: 'G1' });
+  res = await callRpc(routes, 'manager.session.set', { sessionId: 's1', enabledGroupIds: ['ghost'] });
+  assert.equal(res.code, 'not-found');
+  assert.deepEqual(res.fields, { groupId: 'ghost' });
+});
+
+test('session overrides are independent, leave global toggles unchanged, and clear back to inherit', async () => {
+  const { ctx, effects, routes, tools } = fakeCtx({ webServer: true });
+  ctx.agents.list = () => [liveAgent('s1'), liveAgent('s2')];
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  const groupA = await callRpc(routes, 'manager.groups.create', { name: 'A' });
+  const groupB = await callRpc(routes, 'manager.groups.create', { name: 'B' });
+  await callRpc(routes, 'manager.groups.addSkill', { id: groupA.value.id, skill: 'skill-a' });
+  await callRpc(routes, 'manager.groups.addSkill', { id: groupB.value.id, skill: 'skill-b' });
+  await callRpc(routes, 'manager.groups.setEnabled', { id: groupB.value.id, enabled: false });
+
+  let res = await callRpc(routes, 'manager.session.set', { sessionId: 's1', enabledGroupIds: [groupB.value.id] });
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.value, {
+    override: { enabledGroupIds: [groupB.value.id] },
+    effectiveGroupIds: [groupB.value.id],
+  });
+  res = await callRpc(routes, 'manager.session.set', {
+    sessionId: 's2',
+    enabledGroupIds: [groupA.value.id, groupB.value.id],
+  });
+  assert.equal(res.ok, true);
+
+  const s1 = await callRpc(routes, 'manager.session.get', { sessionId: 's1' });
+  assert.deepEqual(s1.value.override, { enabledGroupIds: [groupB.value.id] });
+  assert.deepEqual(s1.value.effectiveGroupIds, [groupB.value.id]);
+  const s2 = await callRpc(routes, 'manager.session.get', { sessionId: 's2' });
+  assert.deepEqual(s2.value.effectiveGroupIds, [groupA.value.id, groupB.value.id]);
+
+  const stateRes = await callRpc(routes, 'manager.state.get', {});
+  assert.deepEqual(stateRes.value.groups.map((group) => [group.id, group.enabled]), [
+    [groupA.value.id, true],
+    [groupB.value.id, false],
+  ], 'session overrides do not touch the global toggles');
+  assert.deepEqual(stateRes.value.sessions, {
+    s1: { enabledGroupIds: [groupB.value.id] },
+    s2: { enabledGroupIds: [groupA.value.id, groupB.value.id] },
+  });
+
+  const tool = tools.find((entry) => entry.name === 'manager_session_get');
+  assert.deepEqual(await tool.execute({}, { agent: { id: 's1' } }), {
+    override: { enabledGroupIds: [groupB.value.id] },
+    effectiveGroupIds: [groupB.value.id],
+  }, 'the tool reads the calling session only');
+
+  res = await callRpc(routes, 'manager.session.set', { sessionId: 's1', enabledGroupIds: null });
+  assert.deepEqual(res.value, {
+    override: null,
+    effectiveGroupIds: [groupA.value.id],
+  }, 'clearing the override returns to the global selection');
+
+  const s2After = await callRpc(routes, 'manager.session.get', { sessionId: 's2' });
+  assert.deepEqual(s2After.value.effectiveGroupIds, [groupA.value.id, groupB.value.id], 'another session keeps its override');
+});
+
+test('the shadow provider filters each session by its own override', async () => {
+  const { ctx, tools } = fakeCtx();
+  const catalog = [
+    { name: 'skill-a', description: 'A', invocation: { modelInvocable: true, userInvocable: true }, source: 'test' },
+    { name: 'skill-b', description: 'B', invocation: { modelInvocable: true, userInvocable: true }, source: 'test' },
+  ];
+  ctx.skills.list = async () => catalog;
+  const providers = new Map();
+  const makeAgent = (id) => ({
+    id,
+    ctx: {
+      get(key) {
+        if (key !== 'skills') return undefined;
+        return {
+          registerProvider(factory) {
+            providers.set(id, factory({ signal: new AbortController().signal, invalidate() {} }));
+            return () => {};
+          },
+          async list() { return []; },
+        };
+      },
+    },
+  });
+  ctx.agents.list = () => [makeAgent('s1'), makeAgent('s2')];
+  apply(ctx, {});
+
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  const groupA = await byName.get('manager_groups_create').execute({ name: 'A' });
+  const groupB = await byName.get('manager_groups_create').execute({ name: 'B' });
+  await byName.get('manager_groups_add_skill').execute({ id: groupA.id, skill: 'skill-a' });
+  await byName.get('manager_groups_add_skill').execute({ id: groupB.id, skill: 'skill-b' });
+  await byName.get('manager_groups_set_enabled').execute({ id: groupA.id, enabled: false });
+  await byName.get('manager_session_set').execute(
+    { enabledGroupIds: [groupA.id] },
+    { agent: { id: 's1' } },
+  );
+
+  const s1 = await providers.get('s1').list({});
+  const s2 = await providers.get('s2').list({});
+  assert.equal(s1.find((skill) => skill.name === 'skill-a').invocation.modelInvocable, true, 'override enables A for s1');
+  assert.equal(s1.find((skill) => skill.name === 'skill-b').invocation.modelInvocable, false, 'B stays globally enabled but is outside s1 override');
+  assert.equal(s2.find((skill) => skill.name === 'skill-a').invocation.modelInvocable, false, 's2 inherits the global set');
+  assert.equal(s2.find((skill) => skill.name === 'skill-b').invocation.modelInvocable, true, 's2 keeps the global B');
+});
+
+test('a session override change invalidates only that session catalog', async () => {
+  const { ctx, tools } = fakeCtx();
+  const invalidations = new Map([['s1', 0], ['s2', 0]]);
+  const makeAgent = (id) => ({
+    id,
+    ctx: {
+      get(key) {
+        if (key !== 'skills') return undefined;
+        return {
+          registerProvider(factory) {
+            factory({
+              signal: new AbortController().signal,
+              invalidate() { invalidations.set(id, invalidations.get(id) + 1); },
+            });
+            return () => {};
+          },
+          async list() { return []; },
+        };
+      },
+    },
+  });
+  ctx.agents.list = () => [makeAgent('s1'), makeAgent('s2')];
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  const group = await byName.get('manager_groups_create').execute({ name: 'G' });
+
+  // Group mutations invalidate every catalog; the session change under test
+  // must only touch its own.
+  invalidations.set('s1', 0);
+  invalidations.set('s2', 0);
+  await byName.get('manager_session_set').execute(
+    { enabledGroupIds: [group.id] },
+    { agent: { id: 's1' } },
+  );
+  assert.equal(invalidations.get('s1'), 1, 'the changed session catalog is invalidated');
+  assert.equal(invalidations.get('s2'), 0, 'the other session catalog is untouched');
+
+  invalidations.set('s1', 0);
+  await byName.get('manager_session_set').execute(
+    { enabledGroupIds: null },
+    { agent: { id: 's1' } },
+  );
+  assert.equal(invalidations.get('s1'), 1, 'clearing the override invalidates only its session');
+  assert.equal(invalidations.get('s2'), 0);
+
+  invalidations.set('s1', 0);
+  invalidations.set('s2', 0);
+  await byName.get('manager_session_set').execute(
+    { enabledGroupIds: [group.id] },
+    { agent: { id: 's2' } },
+  );
+  assert.equal(invalidations.get('s2'), 1, 'a change to s2 invalidates only s2');
+  assert.equal(invalidations.get('s1'), 0);
+});
+
 test('RPC route rejects cross-origin requests with forbidden-origin', async () => {
   const { ctx, effects, routes } = fakeCtx({ webServer: true });
   apply(ctx, {});
@@ -633,7 +850,7 @@ test('cleanup effect disposes every tool registration (no tool leaks on unload)'
 test('tool definitions carry valid raw JSON schemas (required names exist in properties)', () => {
   const { ctx, tools } = fakeCtx();
   apply(ctx, {});
-  assert.ok(tools.length >= 12, 'tools registered');
+  assert.ok(tools.length >= 14, 'tools registered');
   const check = (node, where) => {
     if (node === null || typeof node !== 'object' || Array.isArray(node)) return;
     for (const name of node.required ?? []) {

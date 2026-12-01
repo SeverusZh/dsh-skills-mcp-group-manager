@@ -58,7 +58,7 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 | 文件 | 说明 |
 | --- | --- |
-| `lib/index.js` | Host 半插件:状态模型、skill 目录过滤(shadow provider `skill-manager-filter`)、MCP 枚举/restrict/动态挂载(经 loader)、12 个 `manager_*` 工具、RPC 路由 `/plugins/dsh-mcp-skill-manager/rpc` |
+| `lib/index.js` | Host 半插件:状态模型、skill 目录过滤(shadow provider `skill-manager-filter`)、MCP 枚举/restrict/动态挂载(经 loader)、14 个 `manager_*` 工具、RPC 路由 `/plugins/dsh-mcp-skill-manager/rpc` |
 | `lib/client.js` | Client 半插件:左侧分组管理面板 + 会话头部开关 |
 | `lib/state.js` | 纯状态逻辑(零依赖) |
 | `lib/store.js` | 状态存储(原子写 + 序列化写链 + 容错读取) |
@@ -67,7 +67,14 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 ## 🛠️ 工具 / Tools
 
-`manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`、`manager_skills_list`、`manager_mcp_list/toggle/add/remove`。
+`manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`、`manager_skills_list`、`manager_session_get/set`、`manager_mcp_list/toggle/add/remove`。
+
+## 🧩 会话级分组覆盖 / Per-Session Overrides
+
+默认所有会话沿用全局分组启用状态。需要让单个会话使用不同分组集合时，可在状态文件的 `sessions[sessionId].enabledGroupIds` 记录覆盖：覆盖是替换而非并集，空数组表示该会话不注入任何分组，删除条目即恢复继承。旧版状态文件没有 `sessions` 字段时按空对象处理，读取与写回都不会丢失既有分组与 MCP 数据。
+
+- 工具：`manager_session_get` 读取当前会话的覆盖与生效分组；`manager_session_set` 设置当前会话的覆盖，`enabledGroupIds` 传 `null` 恢复继承。两者都作用于调用方自己的会话。
+- RPC：`manager.session.get` 接收 `{ sessionId }`，`manager.session.set` 接收 `{ sessionId, enabledGroupIds }`；返回 `{ override, effectiveGroupIds }`，`override` 为 `null` 表示继承，未知会话或分组返回 `not-found`。
 
 ## 🚦 错误码 / Error Codes
 
@@ -76,7 +83,7 @@ RPC 失败信封保留 `error` 字符串，并附 `code` 与可选的 `fields`�
 | 错误码 | 含义 | 触发场景 |
 | --- | --- | --- |
 | `invalid-args` | 调用参数不合法或状态冲突 | group / MCP 参数缺失、类型错误或取值越界，如 `enabled` 非布尔、`serverName` 不合法、`transport` 未知；重复添加已管理的 MCP 服务器或删除 profile 配置的服务器 |
-| `not-found` | 引用的实体不存在 | 未知 group id、未知 MCP `serverName` |
+| `not-found` | 引用的实体不存在 | 未知 group id、未知 sessionId、未知 MCP `serverName` |
 | `forbidden-origin` | 请求来源不被允许 | RPC 跨源请求、Origin 为 `null`、Origin 带 userinfo 或与请求 Host 不一致 |
 | `unknown-method` | 未知 RPC 方法 | 请求的 RPC `method` 未注册，如方法名拼写错误或旧客户端调用已移除的方法 |
 | `internal` | 未分类的内部错误 | 非 `McpError` 的其他失败，如状态读写失败或请求体 JSON 解析失败 |
@@ -87,7 +94,7 @@ DSH 0.2.1 起兼容门禁优先读取 `engines.dsh`。本插件声明 **`engines
 
 | DSH 版本 | 状态 |
 | --- | --- |
-| 0.2.3-alpha.3 | ✅ 74 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
+| 0.2.3-alpha.3 | ✅ 83 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
 
 > 只列出**实际跑过**的版本；未实测的不列。
 

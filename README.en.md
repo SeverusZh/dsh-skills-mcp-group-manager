@@ -56,7 +56,7 @@ On uninstall pnpm runs the package's `postuninstall` script (`scripts/cleanup.mj
 
 | File | Description |
 | --- | --- |
-| `lib/index.js` | Host half-plugin: state model, skill catalog filtering (shadow provider `skill-manager-filter`), MCP enumeration / restrict / dynamic mount (via the loader), 12 `manager_*` tools, RPC route `/plugins/dsh-mcp-skill-manager/rpc` |
+| `lib/index.js` | Host half-plugin: state model, skill catalog filtering (shadow provider `skill-manager-filter`), MCP enumeration / restrict / dynamic mount (via the loader), 14 `manager_*` tools, RPC route `/plugins/dsh-mcp-skill-manager/rpc` |
 | `lib/client.js` | Client half-plugin: left-side group-management panel + session-header toggle |
 | `lib/state.js` | Pure state logic (zero dependencies) |
 | `lib/store.js` | State storage (atomic write + serialized write chain + fault-tolerant read) |
@@ -65,7 +65,14 @@ On uninstall pnpm runs the package's `postuninstall` script (`scripts/cleanup.mj
 
 ## 🛠️ 工具 / Tools
 
-`manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`, `manager_skills_list`, `manager_mcp_list/toggle/add/remove`.
+`manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`, `manager_skills_list`, `manager_session_get/set`, `manager_mcp_list/toggle/add/remove`.
+
+## 🧩 Per-Session Overrides
+
+By default every session follows the global group toggles. A session can record its own selection in `sessions[sessionId].enabledGroupIds`: the override replaces the global set rather than extending it, an empty array injects no groups, and removing the entry restores inheritance. State files from older versions have no `sessions` field and are read as an empty object; reading and writing back keep the existing groups and MCP data.
+
+- Tools: `manager_session_get` reports the calling session's override and effective groups; `manager_session_set` sets it, with `enabledGroupIds: null` restoring inheritance. Both act on the caller's own session.
+- RPC: `manager.session.get` takes `{ sessionId }`; `manager.session.set` takes `{ sessionId, enabledGroupIds }`. Both return `{ override, effectiveGroupIds }`, where `override: null` means inheritance; unknown sessions or groups report `not-found`.
 
 ## 🚦 Error Codes
 
@@ -74,7 +81,7 @@ RPC failures keep the legacy `error` string and add `code` plus optional `fields
 | Code | Meaning | Trigger |
 | --- | --- | --- |
 | `invalid-args` | Invalid call arguments or a state conflict | Missing, mistyped, or out-of-range group / MCP arguments, e.g. non-boolean `enabled`, invalid `serverName`, unknown `transport`; adding an already managed MCP server or removing a profile-configured one |
-| `not-found` | The referenced entity does not exist | Unknown group id or MCP `serverName` |
+| `not-found` | The referenced entity does not exist | Unknown group id, unknown sessionId, or unknown MCP `serverName` |
 | `forbidden-origin` | The request origin is not allowed | Cross-origin RPC, a `null` Origin, URL userinfo, or a Host mismatch |
 | `unknown-method` | Unknown RPC method | The requested RPC `method` is not registered, e.g. a typo or a removed method called by an older client |
 | `internal` | Unclassified internal error | Any non-`McpError` failure, such as state I/O or JSON body parsing |
@@ -96,7 +103,7 @@ Since DSH 0.2.1 the compatibility gate prefers `engines.dsh`. This plugin declar
 
 > Only versions that were **actually run** are listed; untested versions are omitted.
 
-v0.3.9 targets DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passes; on 0.1.7-rc.2 the `manager.state.get` RPC returns as measured; on 0.2.0-rc.1 it passes the new compatibility gate and loads normally; 0.2.1-rc.1 passes the gate and 0.2.1-rc.2 passes the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**. The current suite runs 74 tests, all passing.
+v0.3.9 targets DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passes; on 0.1.7-rc.2 the `manager.state.get` RPC returns as measured; on 0.2.0-rc.1 it passes the new compatibility gate and loads normally; 0.2.1-rc.1 passes the gate and 0.2.1-rc.2 passes the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**. The current suite runs 83 tests, all passing.
 
 ## 📄 许可证 / License
 
