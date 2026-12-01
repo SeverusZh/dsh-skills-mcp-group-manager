@@ -86,6 +86,10 @@ RPC failures keep the legacy `error` string and add `code` plus optional `fields
 | `unknown-method` | Unknown RPC method | The requested RPC `method` is not registered, e.g. a typo or a removed method called by an older client |
 | `internal` | Unclassified internal error | Any non-`McpError` failure, such as state I/O or JSON body parsing |
 
+## 🛡️ Security Boundary
+
+The RPC origin guard accepts same-authority requests: requests without an Origin are allowed; a present Origin must match the host and port of the request Host, after normalizing default ports and a trailing dot. Loopback addresses are no longer allowed on arbitrary ports. The comparison ignores the scheme, so the same host with a different scheme is accepted to support deployments that terminate TLS at a reverse proxy; DNS-rebinding protection relies on the platform's Host fence, and this guard is defense in depth, not a substitute for platform policy or a reverse proxy.
+
 ## 🧩 兼容性 / Compatibility
 
 Since DSH 0.2.1 the compatibility gate prefers `engines.dsh`. This plugin declares **`engines.dsh: ">=0.1.7-rc.1"`** (no upper bound), keeps the dsh peers at `>=0.1.7-rc.1`, and has been checked on:
