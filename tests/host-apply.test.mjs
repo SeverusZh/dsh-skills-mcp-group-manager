@@ -60,8 +60,8 @@ function fakeCtx(options = {}) {
 }
 
 /** Minimal skill summary as returned by the agent/host catalog views. */
-function skillEntry(name) {
-  return { name, description: `desc-${name}`, invocation: { modelInvocable: true, userInvocable: true } };
+function skillEntry(name, description = `desc-${name}`) {
+  return { name, description, invocation: { modelInvocable: true, userInvocable: true } };
 }
 
 /** Invoke the registered RPC route; returns the status plus the decoded envelope. */
@@ -283,6 +283,66 @@ test('manager_skills_list keeps the live-agent view when workspaceRegistry is ab
   assert.equal(hostCalls, 0, 'no workspace pass and no fallback while the agent view yields skills');
 });
 
+test('manager_skills_list keeps registry priority when workspace collects finish out of order', async () => {
+  const { ctx, tools } = fakeCtx({
+    workspaceRegistry: { list: () => [{ path: '/ws/first' }, { path: '/ws/second' }] },
+  });
+  const completed = [];
+  ctx.skills.list = (listOptions) => {
+    if (listOptions?.cwd === '/ws/second') {
+      return Promise.resolve().then(() => {
+        completed.push('/ws/second');
+        return [skillEntry('shared', 'from-second'), skillEntry('only-second')];
+      });
+    }
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        completed.push('/ws/first');
+        resolve([skillEntry('shared', 'from-first'), skillEntry('only-first')]);
+      }, 25);
+    });
+  };
+  apply(ctx, {});
+  const tool = tools.find((entry) => entry.name === 'manager_skills_list');
+  const out = await tool.execute({});
+  assert.deepEqual(completed, ['/ws/second', '/ws/first'], 'the premise: the later registry entry settles first');
+  assert.equal(
+    out.skills.find((skill) => skill.name === 'shared')?.description,
+    'from-first',
+    'the earliest registry entry owns a duplicated name, regardless of settle order',
+  );
+  assert.deepEqual(
+    out.skills.map((skill) => skill.name).sort(),
+    ['only-first', 'only-second', 'shared'],
+  );
+});
+
+test('manager_skills_list falls back to live agents when the workspace registry throws', async () => {
+  const { ctx, tools, warnings } = fakeCtx({
+    workspaceRegistry: {
+      list() { throw new Error('registry unavailable'); },
+    },
+  });
+  const agentSkills = {
+    registerProvider() { return () => {}; },
+    async list() { return [skillEntry('agent-skill')]; },
+  };
+  const agent = {
+    id: 'agent-1',
+    ctx: { get: (key) => (key === 'skills' ? agentSkills : undefined) },
+    session: { header: { cwd: '/ws/a' } },
+  };
+  ctx.agents.list = () => [agent];
+  apply(ctx, {});
+  const tool = tools.find((entry) => entry.name === 'manager_skills_list');
+  const out = await tool.execute({});
+  assert.deepEqual(out.skills.map((skill) => skill.name), ['agent-skill']);
+  assert.ok(
+    warnings.some((message) => String(message).includes('workspace registry unavailable')),
+    'the failure is reported without failing the picker',
+  );
+});
+
 test('RPC failures keep the legacy error string and add a stable code', async () => {
   const { ctx, effects, routes } = fakeCtx({ webServer: true });
   apply(ctx, {});
@@ -334,6 +394,23 @@ test('RPC failures keep the legacy error string and add a stable code', async ()
   assert.equal(res.status, 400);
   assert.equal(res.code, 'unknown-method');
   assert.equal(typeof res.error, 'string');
+});
+
+test('group rename and delete errors report field-level details', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  const created = await callRpc(routes, 'manager.groups.create', { name: 'G1' });
+  assert.equal(created.ok, true);
+
+  let res = await callRpc(routes, 'manager.groups.rename', { id: created.value.id, name: '' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { name: 'empty' }, 'rename names the blank argument');
+
+  res = await callRpc(routes, 'manager.groups.delete', { id: 'ghost' });
+  assert.equal(res.code, 'not-found');
+  assert.deepEqual(res.fields, { id: 'ghost' }, 'delete names the unknown id');
 });
 
 test('RPC route rejects cross-origin requests with forbidden-origin', async () => {
@@ -392,6 +469,34 @@ test('RPC route rejects cross-origin requests with forbidden-origin', async () =
     assert.equal(denied.status, 403, `${origin} is rejected`);
     assert.equal(denied.code, 'forbidden-origin');
   }
+});
+
+test('RPC origin guard handles merged origins, a missing Host, loopback ports, and IPv6', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  // Repeated Origin headers are merged by Node into one comma-separated value.
+  let res = await callRpc(routes, 'manager.state.get', {}, {
+    headers: { origin: 'https://a.example, https://b.example' },
+  });
+  assert.equal(res.status, 403);
+  assert.equal(res.code, 'forbidden-origin');
+
+  // A non-loopback Origin without a Host cannot prove same-origin.
+  res = await callRpc(routes, 'manager.state.get', {}, { headers: { origin: 'https://evil.example' } });
+  assert.equal(res.status, 403);
+  assert.equal(res.code, 'forbidden-origin');
+
+  // Loopback origins stay allowed on a non-default port.
+  res = await callRpc(routes, 'manager.state.get', {}, { headers: { origin: 'http://127.0.0.1:4567' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.ok, true);
+
+  // Node's URL hostname for IPv6 keeps the brackets.
+  res = await callRpc(routes, 'manager.state.get', {}, { headers: { origin: 'http://[::1]:4567' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.ok, true);
 });
 
 test('cleanup effect disposes every tool registration (no tool leaks on unload)', () => {

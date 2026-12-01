@@ -50,3 +50,13 @@ test('errorEnvelope never leaks a foreign error code or fields', () => {
     code: 'internal',
   });
 });
+
+test('errorEnvelope never carries fields from a non-McpError', () => {
+  const foreign = Object.assign(new Error('disk failure'), {
+    code: 'EIO',
+    fields: { path: '/tmp/missing' },
+  });
+  const envelope = errorEnvelope(foreign);
+  assert.equal(envelope.code, 'internal');
+  assert.equal('fields' in envelope, false, 'foreign field details stay out of the RPC envelope');
+});
