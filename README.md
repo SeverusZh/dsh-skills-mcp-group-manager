@@ -69,13 +69,24 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 `manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`、`manager_skills_list`、`manager_mcp_list/toggle/add/remove`。
 
+## 🚦 错误码 / Error Codes
+
+RPC 失败信封保留 `error` 字符串，并附 `code` 与可选的 `fields`。`fields` 给出问题字段及收到的值，便于定位调用错误。
+
+| 错误码 | 含义 | 触发场景 |
+| --- | --- | --- |
+| `invalid-args` | 调用参数不合法 | group / MCP 参数缺失、类型错误或取值越界，如 `enabled` 非布尔、`serverName` 不合法、`transport` 未知 |
+| `not-found` | 引用的实体不存在 | 未知 group id、未知 MCP `serverName` |
+| `forbidden-origin` | 请求来源不被允许 | RPC 跨源请求、Origin 为 `null`、Origin 带 userinfo 或与请求 Host 不一致 |
+| `internal` | 未分类的内部错误 | 非 `McpError` 的其他失败，如状态读写失败或请求体 JSON 解析失败 |
+
 ## 🧩 兼容性 / Compatibility
 
 DSH 0.2.1 起兼容门禁优先读取 `engines.dsh`。本插件声明 **`engines.dsh: ">=0.2.3-alpha.3"`**，dsh-mcp-client / dsh-tools peer 同步收敛到 `>=0.2.3-alpha.3`，并已核对：
 
 | DSH 版本 | 状态 |
 | --- | --- |
-| 0.2.3-alpha.3 | ✅ 67 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
+| 0.2.3-alpha.3 | ✅ 71 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
 
 > 只列出**实际跑过**的版本；未实测的不列。
 

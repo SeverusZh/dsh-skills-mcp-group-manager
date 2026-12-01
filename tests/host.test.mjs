@@ -144,6 +144,28 @@ test('validateMcpServerInput: rejects bad input', () => {
   assert.throws(() => validateMcpServerInput(null), /object/);
 });
 
+test('validateMcpServerInput: rejects bad input with structured invalid-args fields', () => {
+  const cases = [
+    [{ serverName: 'bad name', transport: 'stdio', command: 'x' }, { serverName: 'bad name' }],
+    [{ serverName: 'srv', transport: 'bogus' }, { transport: 'bogus' }],
+    [{ serverName: 'srv', transport: 'stdio' }, { command: 'missing' }],
+    [{ serverName: 'srv', transport: 'streamable-http' }, { url: 'missing' }],
+    [{ serverName: 'srv', transport: 'stdio', command: 'x', args: ['ok', 1] }, { args: 'invalid' }],
+    [{ serverName: 'srv', transport: 'stdio', command: 'x', env: { TOKEN: 1 } }, { 'env.TOKEN': 'number' }],
+    [null, { input: 'null' }],
+  ];
+  for (const [input, fields] of cases) {
+    assert.throws(
+      () => validateMcpServerInput(input),
+      (error) => {
+        assert.equal(error.code, 'invalid-args');
+        assert.deepEqual(error.fields, fields);
+        return true;
+      },
+    );
+  }
+});
+
 test('mcpClientConfig: stdio and http config shapes', () => {
   const stdio = mcpClientConfig({ serverName: 'srv', transport: 'stdio', command: 'npx', args: ['a'], env: { K: 'v' } });
   assert.equal(stdio.transport, 'stdio');

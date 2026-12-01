@@ -413,6 +413,67 @@ test('group rename and delete errors report field-level details', async () => {
   assert.deepEqual(res.fields, { id: 'ghost' }, 'delete names the unknown id');
 });
 
+test('MCP toggle reports structured invalid-args and not-found', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  let res = await callRpc(routes, 'manager.mcp.toggle', { serverName: 'ghost', enabled: true });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, 'not-found');
+  assert.deepEqual(res.fields, { serverName: 'ghost' });
+  assert.equal(typeof res.error, 'string', 'the legacy error string is kept');
+
+  res = await callRpc(routes, 'manager.mcp.toggle', { serverName: 'ghost', enabled: 'yes' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { enabled: 'yes' });
+
+  res = await callRpc(routes, 'manager.mcp.toggle', { enabled: true });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { serverName: 'missing' });
+});
+
+test('MCP add and remove report structured argument errors', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  let res = await callRpc(routes, 'manager.mcp.add', { serverName: 'bad name', transport: 'stdio', command: 'x' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { serverName: 'bad name' });
+
+  res = await callRpc(routes, 'manager.mcp.add', { serverName: 'srv', transport: 'bogus' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { transport: 'bogus' });
+
+  res = await callRpc(routes, 'manager.mcp.add', { serverName: 'srv', transport: 'stdio' });
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { command: 'missing' });
+
+  res = await callRpc(routes, 'manager.mcp.remove', {});
+  assert.equal(res.code, 'invalid-args');
+  assert.deepEqual(res.fields, { serverName: 'missing' });
+
+  res = await callRpc(routes, 'manager.mcp.remove', { serverName: 'ghost' });
+  assert.equal(res.code, 'not-found');
+  assert.deepEqual(res.fields, { serverName: 'ghost' });
+  assert.equal(typeof res.error, 'string', 'the legacy error string is kept');
+});
+
+test('unknown group references report not-found with the group id', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  for (const method of ['manager.groups.addSkill', 'manager.groups.removeSkill']) {
+    const res = await callRpc(routes, method, { id: 'ghost', skill: 'skill-one' });
+    assert.equal(res.ok, false, `${method} rejects an unknown group`);
+    assert.equal(res.code, 'not-found', `${method} classifies the unknown group`);
+    assert.deepEqual(res.fields, { id: 'ghost' }, `${method} names the unknown group`);
+    assert.equal(typeof res.error, 'string', `${method} keeps the legacy error string`);
+  }
+});
+
 test('RPC route rejects cross-origin requests with forbidden-origin', async () => {
   const { ctx, effects, routes } = fakeCtx({ webServer: true });
   apply(ctx, {});
