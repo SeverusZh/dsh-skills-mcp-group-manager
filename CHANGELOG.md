@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `invalid-args` / `not-found`，同时保留旧 `error` 字符串；group 参数校验与未知
   id 错误携带字段级细节。
 
+### 修复
+
+- MCP 工具与状态校验统一抛出结构化错误：`invalid-args` 携带问题字段与收到的值，
+  未知 serverName 归 `not-found`；README 增加错误码枚举表。
+
 ### 安全
 
 - RPC 路由校验请求来源：仅放行无 Origin、回环 Origin 或与请求 Host 同源的 Origin，

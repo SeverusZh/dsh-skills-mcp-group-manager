@@ -67,6 +67,18 @@ On uninstall pnpm runs the package's `postuninstall` script (`scripts/cleanup.mj
 
 `manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`, `manager_skills_list`, `manager_mcp_list/toggle/add/remove`.
 
+## 🚦 Error Codes
+
+RPC failures keep the legacy `error` string and add `code` plus optional `fields`. `fields` names the offending field and the received value.
+
+| Code | Meaning | Trigger |
+| --- | --- | --- |
+| `invalid-args` | Invalid call arguments or a state conflict | Missing, mistyped, or out-of-range group / MCP arguments, e.g. non-boolean `enabled`, invalid `serverName`, unknown `transport`; adding an already managed MCP server or removing a profile-configured one |
+| `not-found` | The referenced entity does not exist | Unknown group id or MCP `serverName` |
+| `forbidden-origin` | The request origin is not allowed | Cross-origin RPC, a `null` Origin, URL userinfo, or a Host mismatch |
+| `unknown-method` | Unknown RPC method | The requested RPC `method` is not registered, e.g. a typo or a removed method called by an older client |
+| `internal` | Unclassified internal error | Any non-`McpError` failure, such as state I/O or JSON body parsing |
+
 ## 🧩 兼容性 / Compatibility
 
 Since DSH 0.2.1 the compatibility gate prefers `engines.dsh`. This plugin declares **`engines.dsh: ">=0.1.7-rc.1"`** (no upper bound), keeps the dsh peers at `>=0.1.7-rc.1`, and has been checked on:
@@ -84,7 +96,7 @@ Since DSH 0.2.1 the compatibility gate prefers `engines.dsh`. This plugin declar
 
 > Only versions that were **actually run** are listed; untested versions are omitted.
 
-v0.3.9 targets DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passes; on 0.1.7-rc.2 the `manager.state.get` RPC returns as measured; on 0.2.0-rc.1 it passes the new compatibility gate and loads normally; 0.2.1-rc.1 passes the gate and 0.2.1-rc.2 passes the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**. The current suite runs 67 tests, all passing.
+v0.3.9 targets DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passes; on 0.1.7-rc.2 the `manager.state.get` RPC returns as measured; on 0.2.0-rc.1 it passes the new compatibility gate and loads normally; 0.2.1-rc.1 passes the gate and 0.2.1-rc.2 passes the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**. The current suite runs 74 tests, all passing.
 
 ## 📄 许可证 / License
 
