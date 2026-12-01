@@ -25,6 +25,7 @@ function fakeCtx(options = {}) {
   const providers = [];
   const schemas = [];
   const warnings = [];
+  const routes = [];
   const ctx = {
     logger: { warn(message) { warnings.push(message); }, error() {}, info() {} },
     tools: {
@@ -46,16 +47,36 @@ function fakeCtx(options = {}) {
     effect(callback, label) { effects.push({ callback, label }); return () => {}; },
     get(key) {
       if (key === 'workspaceRegistry') return options.workspaceRegistry;
+      if (key === 'webServer') {
+        return options.webServer === true
+          ? { register(route) { routes.push(route); return () => {}; } }
+          : undefined;
+      }
       return undefined;
     },
     plugin() { throw new Error('ctx.plugin should not be called in this test'); },
   };
-  return { ctx, tools, toolDisposers, effects, listeners, providers, warnings };
+  return { ctx, tools, toolDisposers, effects, listeners, providers, warnings, routes };
 }
 
 /** Minimal skill summary as returned by the agent/host catalog views. */
 function skillEntry(name) {
   return { name, description: `desc-${name}`, invocation: { modelInvocable: true, userInvocable: true } };
+}
+
+/** Invoke the registered RPC route; returns the status plus the decoded envelope. */
+async function callRpc(routes, method, args) {
+  assert.equal(routes.length, 1, 'exactly one RPC route registered');
+  const req = [Buffer.from(JSON.stringify({ method, args: args ?? {} }))];
+  req.headers = {};
+  let status;
+  let body;
+  const res = {
+    writeHead(code) { status = code; },
+    end(chunk) { body = chunk; },
+  };
+  await routes[0].handler(req, res);
+  return { status, ...JSON.parse(body) };
 }
 
 test('apply() registers all 12 manager_* tools synchronously', () => {
@@ -260,6 +281,59 @@ test('manager_skills_list keeps the live-agent view when workspaceRegistry is ab
   const out = await tool.execute({});
   assert.deepEqual(out.skills.map((skill) => skill.name), ['agent-skill']);
   assert.equal(hostCalls, 0, 'no workspace pass and no fallback while the agent view yields skills');
+});
+
+test('RPC failures keep the legacy error string and add a stable code', async () => {
+  const { ctx, effects, routes } = fakeCtx({ webServer: true });
+  apply(ctx, {});
+  effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+
+  let res = await callRpc(routes, 'manager.groups.create', { name: '' });
+  assert.deepEqual(
+    { status: res.status, ok: res.ok, code: res.code, error: res.error },
+    {
+      status: 200,
+      ok: false,
+      code: 'invalid-args',
+      error: 'group name must be a non-empty string',
+    },
+    'invalid arguments classify as invalid-args and keep the string message',
+  );
+  assert.deepEqual(res.fields, { name: 'empty' }, 'the offending field and received value are reported');
+
+  res = await callRpc(routes, 'manager.groups.create', { name: 'G1' });
+  assert.equal(res.ok, true);
+  const id = res.value.id;
+
+  for (const [method, args, fields] of [
+    ['manager.groups.rename', { name: 'x' }, { id: 'missing' }],
+    ['manager.groups.delete', {}, { id: 'missing' }],
+    ['manager.groups.setEnabled', { id, enabled: 'yes' }, { enabled: 'yes' }],
+    ['manager.groups.addSkill', { id }, { skills: 'missing' }],
+    ['manager.groups.removeSkill', { id }, { skills: 'missing' }],
+  ]) {
+    const failure = await callRpc(routes, method, args);
+    assert.equal(failure.ok, false, `${method} rejects malformed arguments`);
+    assert.equal(failure.code, 'invalid-args', `${method} classifies as invalid-args`);
+    assert.equal(typeof failure.error, 'string', `${method} keeps the legacy error string`);
+    assert.deepEqual(failure.fields, fields, `${method} reports the offending fields`);
+  }
+
+  for (const [method, args] of [
+    ['manager.groups.delete', { id: 'ghost' }],
+    ['manager.groups.addSkill', { id: 'ghost', skill: 's' }],
+    ['manager.groups.removeSkill', { id: 'ghost', skill: 's' }],
+  ]) {
+    const failure = await callRpc(routes, method, args);
+    assert.equal(failure.code, 'not-found', `${method} classifies an unknown id as not-found`);
+    assert.equal(typeof failure.error, 'string', `${method} keeps the legacy error string`);
+    assert.deepEqual(failure.fields, { id: 'ghost' }, `${method} names the unknown id`);
+  }
+
+  res = await callRpc(routes, 'manager.nope', {});
+  assert.equal(res.status, 400);
+  assert.equal(res.code, 'unknown-method');
+  assert.equal(typeof res.error, 'string');
 });
 
 test('cleanup effect disposes every tool registration (no tool leaks on unload)', () => {
