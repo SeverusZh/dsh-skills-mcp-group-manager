@@ -22,8 +22,10 @@ import { apply } from '../lib/index.js';
 // Every test applies the plugin against a fresh plugin state directory, so a
 // test never reads or writes the developer's real state file.
 let stateHome;
+let previousHome;
 
 beforeEach(async () => {
+  previousHome = process.env.DSH_HOME;
   stateHome = await mkdtemp(join(tmpdir(), 'msm-host-apply-'));
   process.env.DSH_HOME = stateHome;
 });
@@ -31,6 +33,9 @@ beforeEach(async () => {
 afterEach(async () => {
   if (stateHome !== undefined) await rm(stateHome, { recursive: true, force: true });
   stateHome = undefined;
+  if (previousHome === undefined) delete process.env.DSH_HOME;
+  else process.env.DSH_HOME = previousHome;
+  previousHome = undefined;
 });
 
 /** Minimal fake ctx capturing every registration the host half performs. */
@@ -687,6 +692,61 @@ test('the shadow provider filters each session by its own override', async () =>
   assert.equal(s1.find((skill) => skill.name === 'skill-b').invocation.modelInvocable, false, 'B stays globally enabled but is outside s1 override');
   assert.equal(s2.find((skill) => skill.name === 'skill-a').invocation.modelInvocable, false, 's2 inherits the global set');
   assert.equal(s2.find((skill) => skill.name === 'skill-b').invocation.modelInvocable, true, 's2 keeps the global B');
+});
+
+test('a session override change invalidates only that session catalog', async () => {
+  const { ctx, tools } = fakeCtx();
+  const invalidations = new Map([['s1', 0], ['s2', 0]]);
+  const makeAgent = (id) => ({
+    id,
+    ctx: {
+      get(key) {
+        if (key !== 'skills') return undefined;
+        return {
+          registerProvider(factory) {
+            factory({
+              signal: new AbortController().signal,
+              invalidate() { invalidations.set(id, invalidations.get(id) + 1); },
+            });
+            return () => {};
+          },
+          async list() { return []; },
+        };
+      },
+    },
+  });
+  ctx.agents.list = () => [makeAgent('s1'), makeAgent('s2')];
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  const group = await byName.get('manager_groups_create').execute({ name: 'G' });
+
+  // Group mutations invalidate every catalog; the session change under test
+  // must only touch its own.
+  invalidations.set('s1', 0);
+  invalidations.set('s2', 0);
+  await byName.get('manager_session_set').execute(
+    { enabledGroupIds: [group.id] },
+    { agent: { id: 's1' } },
+  );
+  assert.equal(invalidations.get('s1'), 1, 'the changed session catalog is invalidated');
+  assert.equal(invalidations.get('s2'), 0, 'the other session catalog is untouched');
+
+  invalidations.set('s1', 0);
+  await byName.get('manager_session_set').execute(
+    { enabledGroupIds: null },
+    { agent: { id: 's1' } },
+  );
+  assert.equal(invalidations.get('s1'), 1, 'clearing the override invalidates only its session');
+  assert.equal(invalidations.get('s2'), 0);
+
+  invalidations.set('s1', 0);
+  invalidations.set('s2', 0);
+  await byName.get('manager_session_set').execute(
+    { enabledGroupIds: [group.id] },
+    { agent: { id: 's2' } },
+  );
+  assert.equal(invalidations.get('s2'), 1, 'a change to s2 invalidates only s2');
+  assert.equal(invalidations.get('s1'), 0);
 });
 
 test('RPC route rejects cross-origin requests with forbidden-origin', async () => {

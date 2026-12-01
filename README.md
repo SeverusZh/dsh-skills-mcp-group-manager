@@ -83,7 +83,7 @@ RPC 失败信封保留 `error` 字符串，并附 `code` 与可选的 `fields`�
 | 错误码 | 含义 | 触发场景 |
 | --- | --- | --- |
 | `invalid-args` | 调用参数不合法或状态冲突 | group / MCP 参数缺失、类型错误或取值越界，如 `enabled` 非布尔、`serverName` 不合法、`transport` 未知；重复添加已管理的 MCP 服务器或删除 profile 配置的服务器 |
-| `not-found` | 引用的实体不存在 | 未知 group id、未知 MCP `serverName` |
+| `not-found` | 引用的实体不存在 | 未知 group id、未知 sessionId、未知 MCP `serverName` |
 | `forbidden-origin` | 请求来源不被允许 | RPC 跨源请求、Origin 为 `null`、Origin 带 userinfo 或与请求 Host 不一致 |
 | `unknown-method` | 未知 RPC 方法 | 请求的 RPC `method` 未注册，如方法名拼写错误或旧客户端调用已移除的方法 |
 | `internal` | 未分类的内部错误 | 非 `McpError` 的其他失败，如状态读写失败或请求体 JSON 解析失败 |

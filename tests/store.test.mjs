@@ -122,6 +122,13 @@ test('load: a state file without sessions stays readable and migrates losslessly
     assert.equal(state.groups[0].id, 'g1');
     assert.equal(state.mcp[0].serverName, 'srv');
 
+    // The synchronous startup path (apply() uses loadSync) reads the same file.
+    const syncStore = createStateStore({ dshHome: home });
+    const syncState = syncStore.loadSync();
+    assert.deepEqual(syncState.sessions, {}, 'loadSync also migrates a legacy file');
+    assert.equal(syncState.groups[0].id, 'g1');
+    assert.equal(syncState.mcp[0].serverName, 'srv');
+
     // A write after the read keeps the legacy sections and adds the new section.
     await store.update({ groups: state.groups });
     const store2 = createStateStore({ dshHome: home });
@@ -129,6 +136,17 @@ test('load: a state file without sessions stays readable and migrates losslessly
     assert.equal(state2.groups[0].id, 'g1');
     assert.equal(state2.mcp[0].serverName, 'srv');
     assert.deepEqual(state2.sessions, {});
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('loadSync: missing file yields empty state with a sessions section', async () => {
+  const home = await tempHome();
+  try {
+    const store = createStateStore({ dshHome: home });
+    const state = store.loadSync();
+    assert.deepEqual(state, { groups: [], mcp: [], sessions: {} });
   } finally {
     await rm(home, { recursive: true, force: true });
   }

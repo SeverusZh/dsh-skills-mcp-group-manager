@@ -81,7 +81,7 @@ RPC failures keep the legacy `error` string and add `code` plus optional `fields
 | Code | Meaning | Trigger |
 | --- | --- | --- |
 | `invalid-args` | Invalid call arguments or a state conflict | Missing, mistyped, or out-of-range group / MCP arguments, e.g. non-boolean `enabled`, invalid `serverName`, unknown `transport`; adding an already managed MCP server or removing a profile-configured one |
-| `not-found` | The referenced entity does not exist | Unknown group id or MCP `serverName` |
+| `not-found` | The referenced entity does not exist | Unknown group id, unknown sessionId, or unknown MCP `serverName` |
 | `forbidden-origin` | The request origin is not allowed | Cross-origin RPC, a `null` Origin, URL userinfo, or a Host mismatch |
 | `unknown-method` | Unknown RPC method | The requested RPC `method` is not registered, e.g. a typo or a removed method called by an older client |
 | `internal` | Unclassified internal error | Any non-`McpError` failure, such as state I/O or JSON body parsing |
