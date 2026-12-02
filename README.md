@@ -25,7 +25,7 @@ A DSH plugin that groups Skills, filters the model skill catalog, toggles MCP se
 - **🧠 注入过滤 / Injection Filtering** — 上下文只注入启用分组中出现的 Skill(并集去重,一次一个);未分组 Skill 默认不注入;切换分组实时刷新目录。
 - **🔌 MCP 管理 / MCP Management** — 枚举全部 MCP 服务器(profile 配置 + 用户新增),独立开关;用户新增的 MCP 动态挂载并持久化,重启自动恢复。
 - **💾 持久化 / Persistence** — `~/.dsh/mcp-skill-manager/state.json`(原子写),下次会话默认沿用上次分组设置。
-- **🖥️ UI** — 对话框左侧分组管理面板(`shell.overlay`)+ 会话头部开关(`conversation.session.header.actions`,带 "Skills&MCPs" 标签)。纯浮动面板,不修改产品布局;面板按 DSH 官方设计语言 token 化重做,带加载 / 错误 / 空状态与键盘焦点反馈。
+- **🖥️ UI** — 全局分组与 MCP 管理面板(`shell.overlay`)+ 会话头部分组弹层(`conversation.session.header.actions`)。弹层支持跟随全局、覆盖勾选与清除,已归档会话降级为只读;全局面板从弹层进入。纯浮动层,不修改产品布局,沿用 DSH 设计语言 token,带加载 / 错误 / 空状态与键盘焦点反馈。
 
 ## 🖼️ 界面预览 / Screenshots
 
@@ -75,6 +75,7 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 - 工具：`manager_session_get` 读取当前会话的覆盖与生效分组；`manager_session_set` 设置当前会话的覆盖，`enabledGroupIds` 传 `null` 恢复继承。两者都作用于调用方自己的会话。
 - RPC：`manager.session.get` 接收 `{ sessionId }`，`manager.session.set` 接收 `{ sessionId, enabledGroupIds }`；返回 `{ override, effectiveGroupIds }`，`override` 为 `null` 表示继承，未知会话或分组返回 `not-found`。
+- 界面：会话头部按钮打开当前会话的分组选择弹层。跟随全局时只读展示全局启用分组；关闭跟随后勾选本会话分组并保存，保存只刷新当前会话，关闭弹层会丢弃未保存改动。已归档或非活动会话显示只读提示。
 
 ## 🚦 错误码 / Error Codes
 
@@ -98,7 +99,7 @@ DSH 0.2.1 起兼容门禁优先读取 `engines.dsh`。本插件声明 **`engines
 
 | DSH 版本 | 状态 |
 | --- | --- |
-| 0.2.3-alpha.3 | ✅ 84 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
+| 0.2.3-alpha.3 | ✅ 90 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
 
 > 只列出**实际跑过**的版本；未实测的不列。
 
