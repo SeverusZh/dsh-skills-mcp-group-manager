@@ -38,6 +38,7 @@ const primitivesStub = {
   Checkbox: () => null,
   IconSettingsOutlineRegular: () => null,
   IconChevronDownOutlineRegular: () => null,
+  IconCheckOutlineRegular: () => null,
 };
 
 function evaluateBundle() {
@@ -135,7 +136,7 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(styleTags[0].dataset.plugin, 'dsh-skills-mcp-group-manager');
   assert.equal(styleTags[0].dataset.pluginCss, 'dsh-skills-mcp-group-manager/panel.css');
   assert.ok(styleTags[0].textContent.includes('.msm-panel'));
-  assert.ok(styleTags[0].textContent.includes('.msm-menu-check'));
+  assert.ok(styleTags[0].textContent.includes('.msm-menu-check-icon'));
   assert.ok(styleTags[0].textContent.includes('.msm-settings'));
   assert.ok(styleTags[0].textContent.includes('var(--dsw-alias-'));
   // regression guard: the client must never mutate product layout via

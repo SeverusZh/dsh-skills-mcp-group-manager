@@ -32,6 +32,7 @@ const primitivesStub = {
   Checkbox: () => null,
   IconSettingsOutlineRegular: () => null,
   IconChevronDownOutlineRegular: () => null,
+  IconCheckOutlineRegular: () => null,
 };
 
 function evaluateBundle() {
@@ -256,4 +257,23 @@ test('pending session selection retries once when a session id appears', () => {
   same = markPendingRetried(same);
   assert.equal(pendingSelectionReady(same, 'session-3'), false);
   assert.equal(pendingSelectionReady(clearPendingSelection(), 'session-3'), false);
+});
+
+test('menu row focus wraps across the focusable items', () => {
+  const { nextMenuFocusIndex } = evaluateBundle().__logic;
+  assert.equal(nextMenuFocusIndex(0, 3, false), 1);
+  assert.equal(nextMenuFocusIndex(2, 3, false), 0);
+  assert.equal(nextMenuFocusIndex(0, 3, true), 2);
+  assert.equal(nextMenuFocusIndex(1, 3, true), 0);
+  assert.equal(nextMenuFocusIndex(0, 0, false), -1);
+});
+
+test('closeThenNavigate closes the settings modal before navigation', () => {
+  const { closeThenNavigate } = evaluateBundle().__logic;
+  const calls = [];
+  closeThenNavigate(() => calls.push('close'), () => calls.push('navigate'));
+  assert.deepEqual(calls, ['close', 'navigate']);
+  const noClose = [];
+  closeThenNavigate(undefined, () => noClose.push('navigate'));
+  assert.deepEqual(noClose, ['navigate']);
 });

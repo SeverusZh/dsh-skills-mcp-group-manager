@@ -34,6 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 本地化：三处 slot label 改为 thunk，补齐英文单复数，中文术语统一为“技能”；
   新增头部菜单、设置页与连接器提示文案。
 
+### Fixed
+
+- 会话菜单的跟随全局与分组行改为 `MenuItemButton`，提供前置勾选图标与
+  `aria-checked`；菜单打开聚焦首行，Tab 在行间循环，方向键逐行移动，
+  Enter / Space 切换，修复复选框无法被菜单焦点模型访问的问题。
+- 设置页跳转连接器或 Plugins 前调用 `settings.section` 的 `close`，先关闭
+  设置弹窗再导航。
+- 补菜单的“会话分组”标题与设置页成员区标题，使用已有的本地化键。
+
 ## 0.5.0 - 2026-12-02
 
 ### Added
