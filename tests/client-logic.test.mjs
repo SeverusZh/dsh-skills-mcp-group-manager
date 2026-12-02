@@ -23,6 +23,16 @@ const reactStub = {
   useRef: () => ({ current: null }),
 };
 
+const primitivesStub = {
+  Button: () => null,
+  Menu: () => null,
+  SegmentedControl: () => null,
+  Switch: () => null,
+  Checkbox: () => null,
+  IconSettingsOutlineRegular: () => null,
+  IconChevronDownOutlineRegular: () => null,
+};
+
 function evaluateBundle() {
   const registrations = [];
   globalThis.window = {
@@ -43,6 +53,8 @@ function evaluateBundle() {
   vm.runInThisContext(code, { filename: 'lib/client.js' });
   const plugin = registrations[0].factory((specifier) => {
     if (specifier === 'react') return reactStub;
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client'
+      || specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitivesStub;
     throw new Error(`unexpected require("${specifier}")`);
   });
   return plugin;
@@ -189,4 +201,30 @@ test('sessionMemberKey: singular only for one member', () => {
   assert.equal(sessionMemberKey(0), 'session.members');
   assert.equal(sessionMemberKey(1), 'session.member');
   assert.equal(sessionMemberKey(2), 'session.members');
+});
+
+test('connector tab presence controls header menu and settings segments', () => {
+  const { hasConnectorTab, headerMenuActions, settingsSegmentIds } = evaluateBundle().__logic;
+  assert.equal(hasConnectorTab([{ options: { id: 'installed' } }]), false);
+  assert.equal(hasConnectorTab([{ options: { id: 'connectors' } }]), true);
+  assert.deepEqual(headerMenuActions(false), ['session-groups', 'global-groups']);
+  assert.deepEqual(headerMenuActions(true), ['session-groups', 'global-groups', 'connectors']);
+  assert.deepEqual(settingsSegmentIds(false), ['groups', 'mcp', 'connectors']);
+  assert.deepEqual(settingsSegmentIds(true), ['groups', 'connectors']);
+});
+
+test('countKey chooses the singular key only for one item', () => {
+  const { countKey } = evaluateBundle().__logic;
+  assert.equal(countKey('group.member', 'group.members', 1), 'group.member');
+  assert.equal(countKey('group.member', 'group.members', 0), 'group.members');
+  assert.equal(countKey('mcp.tool', 'mcp.tools', 2), 'mcp.tools');
+});
+
+test('groupsDraftDirty detects name, switch, and membership changes', () => {
+  const { groupsDraftDirty } = evaluateBundle().__logic;
+  const original = [{ id: 'g1', name: 'One', enabled: true, skills: ['a'] }];
+  assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'One', enabled: true, skills: ['a'] }]), false);
+  assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'Renamed', enabled: true, skills: ['a'] }]), true);
+  assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'One', enabled: false, skills: ['a'] }]), true);
+  assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'One', enabled: true, skills: [] }]), true);
 });

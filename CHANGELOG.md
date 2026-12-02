@@ -5,6 +5,26 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- 原生头部入口：`Skills & MCP` 按钮改用 primitives `Button` + `Menu`，菜单提供
+  会话分组、全局分组管理与连接器入口；连接器入口仅在检测到官方
+  `plugins.tab#connectors` 时出现。
+- 设置分区 `settings.section`：id `skills-mcp`、order 40，注册本地化标题与图标；
+  页面用 `SegmentedControl` 管理分组 / MCP / 连接器，分组改动支持保存与丢弃。
+- 连接器适配：通过 slots 查询并订阅 `plugins.tab`，连接器存在时隐藏 MCP 分段，
+  提供跳转提示；顶部菜单同步追加连接器入口。
+- 设置页跳转：没有公开的“打开某个设置分区”客户端服务；菜单的全局分组管理
+  在第一期沿用旧浮动面板，设置页由 Settings 导航进入。
+
+### Changed
+
+- 全局分组管理从浮动面板迁移到设置页，控件改用原生 `Switch`、`Checkbox`、`Button`。
+- 本地化：三处 slot label 改为 thunk，补齐英文单复数，中文术语统一为“技能”；
+  新增头部菜单、设置页与连接器提示文案。
+
 ## 0.5.0 - 2026-12-02
 
 ### Added

@@ -5,8 +5,8 @@
  * (`window.__ModuleLoader__.load({ id, factory })`). These tests evaluate it
  * with stubbed browser globals and a stubbed `react` seed word, then verify:
  *  1. the registration id and the factory's plugin face ({ apply, inject });
- *  2. apply() wires locale dictionaries, the stylesheet, and both slot
- *     registrations with the planned ids/orders;
+ *  2. apply() wires locale dictionaries, the stylesheet, and every slot
+ *     registration with the planned ids/orders;
  *  3. the stylesheet effect is fiber-scoped (disposer removes the tag).
  *
  * Run: node --test (auto-discovers tests/*.test.mjs)
@@ -27,6 +27,16 @@ const reactStub = {
   useLayoutEffect: () => {},
   useCallback: (fn) => fn,
   useRef: () => ({ current: null }),
+};
+
+const primitivesStub = {
+  Button: () => null,
+  Menu: () => null,
+  SegmentedControl: () => null,
+  Switch: () => null,
+  Checkbox: () => null,
+  IconSettingsOutlineRegular: () => null,
+  IconChevronDownOutlineRegular: () => null,
 };
 
 function evaluateBundle() {
@@ -60,6 +70,8 @@ function evaluateBundle() {
   const registration = registrations[0];
   const plugin = registration.factory((specifier) => {
     if (specifier === 'react') return reactStub;
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client'
+      || specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitivesStub;
     throw new Error(`unexpected require("${specifier}") — the bundle must only use seed words`);
   });
   return { registration, plugin, styleTags };
@@ -89,11 +101,15 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
         localeRegs.push({ ns, dicts });
         return () => {};
       },
+      bind: () => (key) => key,
     },
     slots: {
       inject: (key, callback) => { slotInjects.push({ key, callback }); },
       register: (options, component) => { slotRegs.push({ options, component }); return () => {}; },
+      entries: () => [],
+      subscribe: () => () => {},
     },
+    get: () => undefined,
   };
   plugin.apply(ctx);
 
@@ -102,8 +118,12 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(localeRegs[0].ns, 'mcp-skill-manager');
   assert.equal(typeof localeRegs[0].dicts.zh, 'object');
   assert.equal(typeof localeRegs[0].dicts.en, 'object');
-  assert.equal(localeRegs[0].dicts.zh['panel.title'], 'MCP 与 Skills 管理');
-  assert.equal(localeRegs[0].dicts.en['panel.title'], 'MCP & Skills manager');
+  assert.equal(localeRegs[0].dicts.zh['panel.title'], 'Skills & MCP 管理');
+  assert.equal(localeRegs[0].dicts.en['panel.title'], 'Skills & MCP manager');
+  assert.equal(localeRegs[0].dicts.zh['header.label'], 'Skills & MCP');
+  assert.equal(localeRegs[0].dicts.en['header.label'], 'Skills & MCP');
+  assert.equal(localeRegs[0].dicts.en['group.member'], '{count} skill');
+  assert.equal(localeRegs[0].dicts.en['mcp.tool'], '{count} tool');
   assert.equal(localeRegs[0].dicts.zh['session.follow'], '跟随全局分组');
   assert.equal(localeRegs[0].dicts.en['session.follow'], 'Follow global groups');
 
@@ -113,6 +133,7 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(styleTags[0].dataset.pluginCss, 'dsh-skills-mcp-group-manager/panel.css');
   assert.ok(styleTags[0].textContent.includes('.msm-panel'));
   assert.ok(styleTags[0].textContent.includes('.msm-session-popover'));
+  assert.ok(styleTags[0].textContent.includes('.msm-settings'));
   assert.ok(styleTags[0].textContent.includes('var(--dsw-alias-'));
   // regression guard: the client must never mutate product layout via
   // `data-phase` selectors or root CSS variables (caused app-wide flicker
@@ -129,21 +150,25 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
     'shell.overlay',
     'shell.overlay',
     'conversation.session.header.actions',
+    'settings.section',
+    'settings.section.icon',
   ]);
   for (const { callback } of slotInjects) callback();
-  assert.equal(slotRegs.length, 3);
+  assert.equal(slotRegs.length, 5);
 
   const panel = slotRegs.find((entry) => entry.options.id === 'mcp-skill-manager-panel');
   assert.ok(panel, 'panel registration present');
   assert.equal(panel.options.name, 'shell.overlay');
   assert.equal(panel.options.order, 70);
   assert.equal(panel.options.locale, 'mcp-skill-manager');
+  assert.equal(typeof panel.options.label, 'function');
   assert.equal(typeof panel.component, 'function');
 
   const toggle = slotRegs.find((entry) => entry.options.id === 'mcp-skill-manager-toggle');
   assert.ok(toggle, 'toggle registration present');
   assert.equal(toggle.options.name, 'conversation.session.header.actions');
   assert.equal(toggle.options.order, 10);
+  assert.equal(typeof toggle.options.label, 'function');
   assert.equal(typeof toggle.component, 'function');
 
   const session = slotRegs.find((entry) => entry.options.id === 'mcp-skill-manager-session-popover');
@@ -152,4 +177,16 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(session.options.order, 71);
   assert.equal(session.options.locale, 'mcp-skill-manager');
   assert.equal(typeof session.component, 'function');
+
+  const settings = slotRegs.find((entry) => entry.options.id === 'skills-mcp' && entry.options.name === 'settings.section');
+  assert.ok(settings, 'settings section registration present');
+  assert.equal(settings.options.order, 40);
+  assert.equal(settings.options.locale, 'mcp-skill-manager');
+  assert.equal(typeof settings.options.label, 'function');
+  assert.equal(typeof settings.component, 'function');
+
+  const icon = slotRegs.find((entry) => entry.options.id === 'skills-mcp' && entry.options.name === 'settings.section.icon');
+  assert.ok(icon, 'settings section icon registration present');
+  assert.equal(typeof icon.component, 'function');
+
 });
