@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.5.1 - 2026-12-02
 
 ### Added
 
@@ -22,10 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   本会话分组；未拿到会话或写入返回 `not-found` 时客户端暂存，会话出现后只重试一次。
 - 头部入口合并：会话分组复选、跟随全局、全局分组管理与连接器入口收进同一个
   原生 dialog；两个入口共用复选框行组件与覆盖写入逻辑。
-
-### Removed
-
-- 移除旧的会话分组 overlay、`SESSION_EVENT` 事件通道及其样式，避免与弹层交互并存。
 
 ### Changed
 
@@ -49,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   焦点已离开弹层，恢复到最后聚焦的分组行。
 - 焦点离开弹层与触发按钮时关闭弹层并按现有规则还焦，避免 Tab 最后一项后焦点
   落在 body 而弹层仍打开。
+
+### Removed
+
+- 移除旧的会话分组 overlay、`SESSION_EVENT` 事件通道及其样式，避免与弹层交互并存。
 
 ## 0.5.0 - 2026-12-02
 
