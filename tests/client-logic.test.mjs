@@ -284,6 +284,44 @@ test('Escape closes the popover and restores focus through the close callback', 
   assert.deepEqual(calls, ['prevent', 'close']);
 });
 
+test('popover layout clamps to an 8px gutter at 320px width', () => {
+  const { clampPopoverLayout } = evaluateBundle().__logic;
+  const narrow = clampPopoverLayout({
+    viewportWidth: 320, viewportHeight: 800, panelHeight: 300,
+    triggerLeft: 250, triggerTop: 100, triggerBottom: 128,
+  });
+  assert.deepEqual(narrow, { left: 8, top: 134, width: 304 });
+  const flipped = clampPopoverLayout({
+    viewportWidth: 320, viewportHeight: 400, panelHeight: 300,
+    triggerLeft: 250, triggerTop: 200, triggerBottom: 228,
+  });
+  assert.deepEqual(flipped, { left: 8, top: 92, width: 304 });
+});
+
+test('focus leaving the dialog and trigger closes the popover', () => {
+  const { shouldCloseOnFocusLeave } = evaluateBundle().__logic;
+  const inside = { id: 'inside' };
+  const trigger = { id: 'trigger' };
+  const outside = { id: 'outside' };
+  const panel = { contains: (node) => node === inside };
+  const triggerNode = { contains: (node) => node === trigger };
+  assert.equal(shouldCloseOnFocusLeave(panel, triggerNode, inside), false);
+  assert.equal(shouldCloseOnFocusLeave(panel, triggerNode, trigger), false);
+  assert.equal(shouldCloseOnFocusLeave(panel, triggerNode, outside), true);
+  assert.equal(shouldCloseOnFocusLeave(panel, triggerNode, null), true);
+});
+
+test('busy completion restores the last row only when focus left the dialog', () => {
+  const { shouldRestoreRowFocus } = evaluateBundle().__logic;
+  const active = { id: 'active' };
+  const row = { id: 'row', isConnected: true };
+  const panel = { contains: (node) => node === active };
+  assert.equal(shouldRestoreRowFocus(panel, active, row), false);
+  assert.equal(shouldRestoreRowFocus(panel, { id: 'body' }, row), true);
+  assert.equal(shouldRestoreRowFocus(panel, { id: 'body' }, { ...row, isConnected: false }), false);
+  assert.equal(shouldRestoreRowFocus(null, null, row), false);
+});
+
 test('closeThenNavigate closes the settings modal before navigation', () => {
   const { closeThenNavigate } = evaluateBundle().__logic;
   const calls = [];

@@ -42,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 设置页跳转连接器或 Plugins 前调用 `settings.section` 的 `close`，先关闭
   设置弹窗再导航。
 - 补弹层的“会话分组”标题与设置页成员区标题，使用已有的本地化键。
+- 窄视口：弹层宽度限制为 `min(320px, 100vw - 16px)`，打开与 resize 时测量
+  触发按钮与弹层并用 `clampPopoverLayout` 夹到 8px 边距，空间不足时翻到上方；
+  hero 入口在 480px 以下隐藏文字标签，仅保留图标。
+- 写入期间不再禁用复选行，弹层标记 `aria-busy` 并拦截重复切换；写入结束后若
+  焦点已离开弹层，恢复到最后聚焦的分组行。
+- 焦点离开弹层与触发按钮时关闭弹层并按现有规则还焦，避免 Tab 最后一项后焦点
+  落在 body 而弹层仍打开。
 
 ## 0.5.0 - 2026-12-02
 
