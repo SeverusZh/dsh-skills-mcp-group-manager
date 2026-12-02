@@ -62,7 +62,7 @@ test('__logic is exported from the bundle', () => {
     'filterCandidates', 'filterMembers', 'toggleInSet', 'selectAllFiltered', 'clearAllFiltered',
     'toggleAllMembers', 'addSelectedToGroup', 'removeSelectedFromGroup',
     'normalizeOverride', 'sessionOverrideDraft', 'isSessionUnavailable', 'toggleGroupId',
-    'sessionSelectionDirty', 'rpcFailure',
+    'sessionMemberKey', 'sessionSelectionDirty', 'rpcFailure',
   ]) {
     assert.equal(typeof plugin.__logic[fn], 'function', `${fn} exported`);
   }
@@ -182,4 +182,11 @@ test('toggleGroupId and sessionSelectionDirty drive the local draft', () => {
   assert.equal(sessionSelectionDirty(false, ['a'], false, ['a', 'b']), true);
   assert.equal(sessionSelectionDirty(false, ['a', 'b'], false, ['a']), true);
   assert.equal(sessionSelectionDirty(false, [], false, []), false);
+});
+
+test('sessionMemberKey: singular only for one member', () => {
+  const { sessionMemberKey } = evaluateBundle().__logic;
+  assert.equal(sessionMemberKey(0), 'session.members');
+  assert.equal(sessionMemberKey(1), 'session.member');
+  assert.equal(sessionMemberKey(2), 'session.members');
 });

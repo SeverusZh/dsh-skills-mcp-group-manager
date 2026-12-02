@@ -99,7 +99,7 @@ DSH 0.2.1 起兼容门禁优先读取 `engines.dsh`。本插件声明 **`engines
 
 | DSH 版本 | 状态 |
 | --- | --- |
-| 0.2.3-alpha.3 | ✅ 89 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
+| 0.2.3-alpha.3 | ✅ 90 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
 
 > 只列出**实际跑过**的版本；未实测的不列。
 
