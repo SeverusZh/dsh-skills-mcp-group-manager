@@ -5,6 +5,51 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- 原生头部入口：`Skills & MCP` 按钮改用 primitives `Button`，打开锚定的非模态
+  dialog，提供会话分组、全局分组管理与连接器入口；连接器入口仅在检测到官方
+  `plugins.tab#connectors` 时出现。
+- 设置分区 `settings.section`：id `skills-mcp`、order 40，注册本地化标题与图标；
+  页面用 `SegmentedControl` 管理分组 / MCP / 连接器，分组改动支持保存与丢弃。
+- 连接器适配：通过 slots 查询并订阅 `plugins.tab`，连接器存在时隐藏 MCP 分段，
+  提供跳转提示；头部入口同步追加连接器入口。
+- 设置页跳转：没有公开的“打开某个设置分区”客户端服务；入口的全局分组管理
+  在第一期沿用旧浮动面板，设置页由 Settings 导航进入。
+- 新会话预选：在 `conversation.hero.options` 注册紧凑入口，首条消息前即可选择
+  本会话分组；未拿到会话或写入返回 `not-found` 时客户端暂存，会话出现后只重试一次。
+- 头部入口合并：会话分组复选、跟随全局、全局分组管理与连接器入口收进同一个
+  原生 dialog；两个入口共用复选框行组件与覆盖写入逻辑。
+
+### Removed
+
+- 移除旧的会话分组 overlay、`SESSION_EVENT` 事件通道及其样式，避免与弹层交互并存。
+
+### Changed
+
+- 全局分组管理从浮动面板迁移到设置页，控件改用原生 `Switch`、`Checkbox`、`Button`。
+- 会话分组改为勾选即时写入，不再维护弹层草稿 / 保存 / 丢弃。
+- 本地化：三处 slot label 改为 thunk，补齐英文单复数，中文术语统一为“技能”；
+  新增头部弹层、设置页与连接器提示文案。
+
+### Fixed
+
+- 会话分组选择从 `Menu` 改为锚定触发按钮的非模态 `role="dialog"` 弹层；
+  内部使用原生 `Checkbox`/`Button`，打开聚焦首个控件，Tab 按 DOM 顺序移动，
+  Enter/Space 切换，Escape 或外部点击关闭并还焦，修复旧菜单焦点模型不识别复选框的问题。
+- 设置页跳转连接器或 Plugins 前调用 `settings.section` 的 `close`，先关闭
+  设置弹窗再导航。
+- 补弹层的“会话分组”标题与设置页成员区标题，使用已有的本地化键。
+- 窄视口：弹层宽度限制为 `min(320px, 100vw - 16px)`，打开与 resize 时测量
+  触发按钮与弹层并用 `clampPopoverLayout` 夹到 8px 边距，空间不足时翻到上方；
+  hero 入口在 480px 以下隐藏文字标签，仅保留图标。
+- 写入期间不再禁用复选行，弹层标记 `aria-busy` 并拦截重复切换；写入结束后若
+  焦点已离开弹层，恢复到最后聚焦的分组行。
+- 焦点离开弹层与触发按钮时关闭弹层并按现有规则还焦，避免 Tab 最后一项后焦点
+  落在 body 而弹层仍打开。
+
 ## 0.5.0 - 2026-12-02
 
 ### Added

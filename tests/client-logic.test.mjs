@@ -23,6 +23,16 @@ const reactStub = {
   useRef: () => ({ current: null }),
 };
 
+const primitivesStub = {
+  Button: () => null,
+  SegmentedControl: () => null,
+  Switch: () => null,
+  Checkbox: () => null,
+  IconSettingsOutlineRegular: () => null,
+  IconChevronDownOutlineRegular: () => null,
+  useDismissOnOutsidePointer: () => {},
+};
+
 function evaluateBundle() {
   const registrations = [];
   globalThis.window = {
@@ -43,6 +53,8 @@ function evaluateBundle() {
   vm.runInThisContext(code, { filename: 'lib/client.js' });
   const plugin = registrations[0].factory((specifier) => {
     if (specifier === 'react') return reactStub;
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client'
+      || specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitivesStub;
     throw new Error(`unexpected require("${specifier}")`);
   });
   return plugin;
@@ -189,4 +201,133 @@ test('sessionMemberKey: singular only for one member', () => {
   assert.equal(sessionMemberKey(0), 'session.members');
   assert.equal(sessionMemberKey(1), 'session.member');
   assert.equal(sessionMemberKey(2), 'session.members');
+});
+
+test('connector tab presence controls popover actions and settings segments', () => {
+  const { hasConnectorTab, popoverActionIds, settingsSegmentIds } = evaluateBundle().__logic;
+  assert.equal(hasConnectorTab([{ options: { id: 'installed' } }]), false);
+  assert.equal(hasConnectorTab([{ options: { id: 'connectors' } }]), true);
+  assert.deepEqual(popoverActionIds(false), ['global-groups']);
+  assert.deepEqual(popoverActionIds(true), ['global-groups', 'connectors']);
+  assert.deepEqual(settingsSegmentIds(false), ['groups', 'mcp', 'connectors']);
+  assert.deepEqual(settingsSegmentIds(true), ['groups', 'connectors']);
+});
+
+test('countKey chooses the singular key only for one item', () => {
+  const { countKey } = evaluateBundle().__logic;
+  assert.equal(countKey('group.member', 'group.members', 1), 'group.member');
+  assert.equal(countKey('group.member', 'group.members', 0), 'group.members');
+  assert.equal(countKey('mcp.tool', 'mcp.tools', 2), 'mcp.tools');
+});
+
+test('groupsDraftDirty detects name, switch, and membership changes', () => {
+  const { groupsDraftDirty } = evaluateBundle().__logic;
+  const original = [{ id: 'g1', name: 'One', enabled: true, skills: ['a'] }];
+  assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'One', enabled: true, skills: ['a'] }]), false);
+  assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'Renamed', enabled: true, skills: ['a'] }]), true);
+  assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'One', enabled: false, skills: ['a'] }]), true);
+  assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'One', enabled: true, skills: [] }]), true);
+});
+
+test('session selection view switches between follow and override', () => {
+  const { sessionSelectionView, sessionOverridePayload } = evaluateBundle().__logic;
+  const groups = [{ id: 'a', enabled: true }, { id: 'b', enabled: false }];
+  assert.deepEqual(sessionSelectionView(null, groups), { followGlobal: true, selected: ['a'] });
+  assert.deepEqual(sessionSelectionView(['b'], groups), { followGlobal: false, selected: ['b'] });
+  assert.deepEqual(sessionSelectionView(['b', 'missing'], groups), { followGlobal: false, selected: ['b'] });
+  assert.equal(sessionOverridePayload(true, ['a']), null);
+  assert.deepEqual(sessionOverridePayload(false, ['a', 'b']), ['a', 'b']);
+});
+
+test('pending session selection retries once when a session id appears', () => {
+  const {
+    clearPendingSelection, stagePendingSelection, pendingSelectionReady, markPendingRetried,
+  } = evaluateBundle().__logic;
+  let pending = stagePendingSelection(clearPendingSelection(), null, ['a']);
+  assert.equal(pendingSelectionReady(pending, undefined), false);
+  assert.equal(pendingSelectionReady(pending, 'session-1'), true);
+  pending = markPendingRetried(pending);
+  assert.equal(pendingSelectionReady(pending, 'session-2'), false, 'the retry is spent');
+
+  let same = stagePendingSelection(clearPendingSelection(), 'session-1', null);
+  assert.equal(pendingSelectionReady(same, 'session-1'), false, 'same unavailable session does not loop');
+  assert.equal(pendingSelectionReady(same, 'session-2'), true, 'a new session may retry once');
+  same = markPendingRetried(same);
+  assert.equal(pendingSelectionReady(same, 'session-3'), false);
+  assert.equal(pendingSelectionReady(clearPendingSelection(), 'session-3'), false);
+});
+
+test('popover focus helpers focus the first control and restore the trigger', () => {
+  const { focusFirstInPanel, returnFocusTo } = evaluateBundle().__logic;
+  const calls = [];
+  const first = { focus: () => calls.push('first') };
+  const panel = { querySelector: () => first };
+  assert.equal(focusFirstInPanel(panel), true);
+  assert.deepEqual(calls, ['first']);
+  const emptyPanel = { querySelector: () => null, focus: () => calls.push('panel') };
+  assert.equal(focusFirstInPanel(emptyPanel), true);
+  assert.deepEqual(calls, ['first', 'panel']);
+  const trigger = { focus: () => calls.push('trigger') };
+  assert.equal(returnFocusTo(trigger), true);
+  assert.deepEqual(calls, ['first', 'panel', 'trigger']);
+  assert.equal(returnFocusTo(null), false);
+});
+
+test('Escape closes the popover and restores focus through the close callback', () => {
+  const { handlePopoverKeydown } = evaluateBundle().__logic;
+  const calls = [];
+  const escape = { key: 'Escape', preventDefault: () => calls.push('prevent') };
+  assert.equal(handlePopoverKeydown(escape, () => calls.push('close')), true);
+  assert.deepEqual(calls, ['prevent', 'close']);
+  const other = { key: 'Enter', preventDefault: () => calls.push('prevent') };
+  assert.equal(handlePopoverKeydown(other, () => calls.push('close')), false);
+  assert.deepEqual(calls, ['prevent', 'close']);
+});
+
+test('popover layout clamps to an 8px gutter at 320px width', () => {
+  const { clampPopoverLayout } = evaluateBundle().__logic;
+  const narrow = clampPopoverLayout({
+    viewportWidth: 320, viewportHeight: 800, panelHeight: 300,
+    triggerLeft: 250, triggerTop: 100, triggerBottom: 128,
+  });
+  assert.deepEqual(narrow, { left: 8, top: 134, width: 304 });
+  const flipped = clampPopoverLayout({
+    viewportWidth: 320, viewportHeight: 400, panelHeight: 300,
+    triggerLeft: 250, triggerTop: 200, triggerBottom: 228,
+  });
+  assert.deepEqual(flipped, { left: 8, top: 92, width: 304 });
+});
+
+test('focus leaving the dialog and trigger closes the popover', () => {
+  const { shouldCloseOnFocusLeave } = evaluateBundle().__logic;
+  const inside = { id: 'inside' };
+  const trigger = { id: 'trigger' };
+  const outside = { id: 'outside' };
+  const panel = { contains: (node) => node === inside };
+  const triggerNode = { contains: (node) => node === trigger };
+  assert.equal(shouldCloseOnFocusLeave(panel, triggerNode, inside), false);
+  assert.equal(shouldCloseOnFocusLeave(panel, triggerNode, trigger), false);
+  assert.equal(shouldCloseOnFocusLeave(panel, triggerNode, outside), true);
+  assert.equal(shouldCloseOnFocusLeave(panel, triggerNode, null), true);
+});
+
+test('busy completion restores the last row only when focus left the dialog', () => {
+  const { shouldRestoreRowFocus } = evaluateBundle().__logic;
+  const active = { id: 'active' };
+  const row = { id: 'row', isConnected: true };
+  const panel = { contains: (node) => node === active };
+  assert.equal(shouldRestoreRowFocus(panel, active, row), false);
+  assert.equal(shouldRestoreRowFocus(panel, { id: 'body' }, row), true);
+  assert.equal(shouldRestoreRowFocus(panel, { id: 'body' }, { ...row, isConnected: false }), false);
+  assert.equal(shouldRestoreRowFocus(null, null, row), false);
+});
+
+test('closeThenNavigate closes the settings modal before navigation', () => {
+  const { closeThenNavigate } = evaluateBundle().__logic;
+  const calls = [];
+  closeThenNavigate(() => calls.push('close'), () => calls.push('navigate'));
+  assert.deepEqual(calls, ['close', 'navigate']);
+  const noClose = [];
+  closeThenNavigate(undefined, () => noClose.push('navigate'));
+  assert.deepEqual(noClose, ['navigate']);
 });
