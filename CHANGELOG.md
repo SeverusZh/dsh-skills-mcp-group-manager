@@ -5,9 +5,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.5.0 - 2026-12-02
 
-### 新增
+### Added
 
 - 技能挑选器覆盖全部已注册工作区：并集 `workspaceRegistry.list()` 的工作区目录与
   活动 agent 的 cwd，按技能名去重；单工作区读取失败仅告警跳过，枚举并发执行。
@@ -17,16 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `manager.session.get/set` RPC，旧状态文件无 `sessions` 字段时无损迁移。
 - 会话头部分组选择 UI：头部按钮打开当前会话的弹层，支持跟随全局、分组复选、
   保存覆盖与恢复继承；已归档或非活动会话降级为只读提示，关闭弹层丢弃未保存改动。
+
+### Changed
+
 - RPC 失败信封新增稳定错误码与可选字段：`McpError(code, message, fields)` 区分
   `invalid-args` / `not-found`，同时保留旧 `error` 字符串；group 参数校验与未知
   id 错误携带字段级细节。
 
-### 修复
+### Fixed
 
 - MCP 工具与状态校验统一抛出结构化错误：`invalid-args` 携带问题字段与收到的值，
   未知 serverName 归 `not-found`；README 增加错误码枚举表。
 
-### 安全
+### Security
 
 - RPC 路由校验请求来源：仅放行无 Origin、回环 Origin 或与请求 Host 同源的 Origin，
   拒绝 `null` 与 userinfo 走私，跨源返回 403 `forbidden-origin`。该改动为纵深防御。
