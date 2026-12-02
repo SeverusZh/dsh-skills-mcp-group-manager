@@ -5,21 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.5.2 - 2026-12-02
+
+### Added
+
+- 居中宽幅管理窗口：由 primitives `Modal` 承载，宽 `min(960px, 100vw - 48px)`、高
+  `min(720px, 100vh - 48px)`，`--dsw-radius-panel` 圆角、`--dsw-alias-bg-layer-2` 底色与
+  `--dsw-elevation-prominent` 阴影，含遮罩、Escape 与焦点陷阱。
+- 窗口结构：标题栏 + 分组 / MCP `SegmentedTabs` 工具行（搜索与新建）+ 左 264px 分组列表 +
+  右详情（名称输入、启用开关、成员 / 候选多选）+ 底栏（打开连接器、脏状态、放弃 / 保存）；
+  窄屏自动改为单栏。
+- 窗口内连接器入口与跳转失败提示；关闭后焦点还给触发按钮。
 
 ### Changed
 
-- 全局分组管理从左侧停靠面板改为居中宽幅模态窗口：宽度 `min(960px, 100vw - 48px)`、高度
-  `min(720px, 100vh - 48px)`，`--dsw-radius-panel` 圆角、`--dsw-alias-bg-layer-2` 底色与
-  `--dsw-elevation-prominent` 阴影；遮罩、Escape 与焦点陷阱由 primitives `Modal` 提供。
-- 窗口结构：标题栏 + 分组 / MCP `SegmentedTabs` 工具行（右侧搜索与新建）+ 左 264px 分组列表 +
-  右详情（名称输入、启用 `Switch`、成员 / 候选多选）+ 底栏（打开连接器、脏状态、放弃 / 保存）。
-- 草稿模型：打开时拉取 state / skills / MCP，编辑只改本地，保存按差异调用既有 RPC，放弃重新加载；
-  删除改为行内二次确认，设置区的分组删除依赖草稿放弃、MCP 服务器删除改为行内确认，客户端不再使用 `window.confirm`。
-- 控件全部改用 primitives（`Button`、`Checkbox`、`Switch`、`Input`、`SegmentedTabs`、
-  `SegmentedControl`）；删除自绘 panel / tabs / button / switch / input 样式与停靠几何计算，
-  去掉刷新后自动打开。
+- 全局分组管理从左侧停靠面板迁移到居中窗口；`OPEN_PANEL_EVENT` 与 `detail.tab` 保留。
+- 草稿模型：打开时拉取 state / skills / MCP，编辑只改本地，保存按差异调用既有 RPC，放弃重新加载。
+- 删除交互：分组与 MCP 服务器改为行内二次确认，客户端不再使用 `window.confirm`。
+- 控件全部改用 primitives（`Button`、`Checkbox`、`Switch`、`Input`、`SegmentedTabs`、`SegmentedControl`）。
 - 头部入口图标恢复为此前版本的 `GearIcon`，文案保持 `Skills & MCP`；新会话入口图标保持不变。
+- 测试：`npm test` 112 项全部通过；新增草稿差异、分组搜索过滤与 `openConnectorsTab` 的
+  openTab / page store / DOM 分支用例。
 
 ### Fixed
 
@@ -29,10 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openPluginsPage` 只保留 `openList`，去掉反向兜底。此前 `openBundle` 会落到连接器 bundle
   详情页，而不是插件页的“连接器”标签。
 
-### Tests
+### Removed
 
-- `npm test` 112 项全部通过；新增草稿差异、分组搜索过滤与 `openConnectorsTab` 的 openTab / page store / DOM 三种分支用例。
-
+- 左侧停靠面板及其自绘 tabs / button / switch / input 样式、停靠几何计算与 localStorage 自动打开。
 ## 0.5.1 - 2026-12-02
 
 ### Added
