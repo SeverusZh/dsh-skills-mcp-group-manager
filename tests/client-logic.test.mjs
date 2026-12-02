@@ -25,14 +25,12 @@ const reactStub = {
 
 const primitivesStub = {
   Button: () => null,
-  Menu: () => null,
-  MenuItemButton: () => null,
   SegmentedControl: () => null,
   Switch: () => null,
   Checkbox: () => null,
   IconSettingsOutlineRegular: () => null,
   IconChevronDownOutlineRegular: () => null,
-  IconCheckOutlineRegular: () => null,
+  useDismissOnOutsidePointer: () => {},
 };
 
 function evaluateBundle() {
@@ -205,12 +203,12 @@ test('sessionMemberKey: singular only for one member', () => {
   assert.equal(sessionMemberKey(2), 'session.members');
 });
 
-test('connector tab presence controls header menu and settings segments', () => {
-  const { hasConnectorTab, headerMenuActions, settingsSegmentIds } = evaluateBundle().__logic;
+test('connector tab presence controls popover actions and settings segments', () => {
+  const { hasConnectorTab, popoverActionIds, settingsSegmentIds } = evaluateBundle().__logic;
   assert.equal(hasConnectorTab([{ options: { id: 'installed' } }]), false);
   assert.equal(hasConnectorTab([{ options: { id: 'connectors' } }]), true);
-  assert.deepEqual(headerMenuActions(false), ['global-groups']);
-  assert.deepEqual(headerMenuActions(true), ['global-groups', 'connectors']);
+  assert.deepEqual(popoverActionIds(false), ['global-groups']);
+  assert.deepEqual(popoverActionIds(true), ['global-groups', 'connectors']);
   assert.deepEqual(settingsSegmentIds(false), ['groups', 'mcp', 'connectors']);
   assert.deepEqual(settingsSegmentIds(true), ['groups', 'connectors']);
 });
@@ -259,13 +257,31 @@ test('pending session selection retries once when a session id appears', () => {
   assert.equal(pendingSelectionReady(clearPendingSelection(), 'session-3'), false);
 });
 
-test('menu row focus wraps across the focusable items', () => {
-  const { nextMenuFocusIndex } = evaluateBundle().__logic;
-  assert.equal(nextMenuFocusIndex(0, 3, false), 1);
-  assert.equal(nextMenuFocusIndex(2, 3, false), 0);
-  assert.equal(nextMenuFocusIndex(0, 3, true), 2);
-  assert.equal(nextMenuFocusIndex(1, 3, true), 0);
-  assert.equal(nextMenuFocusIndex(0, 0, false), -1);
+test('popover focus helpers focus the first control and restore the trigger', () => {
+  const { focusFirstInPanel, returnFocusTo } = evaluateBundle().__logic;
+  const calls = [];
+  const first = { focus: () => calls.push('first') };
+  const panel = { querySelector: () => first };
+  assert.equal(focusFirstInPanel(panel), true);
+  assert.deepEqual(calls, ['first']);
+  const emptyPanel = { querySelector: () => null, focus: () => calls.push('panel') };
+  assert.equal(focusFirstInPanel(emptyPanel), true);
+  assert.deepEqual(calls, ['first', 'panel']);
+  const trigger = { focus: () => calls.push('trigger') };
+  assert.equal(returnFocusTo(trigger), true);
+  assert.deepEqual(calls, ['first', 'panel', 'trigger']);
+  assert.equal(returnFocusTo(null), false);
+});
+
+test('Escape closes the popover and restores focus through the close callback', () => {
+  const { handlePopoverKeydown } = evaluateBundle().__logic;
+  const calls = [];
+  const escape = { key: 'Escape', preventDefault: () => calls.push('prevent') };
+  assert.equal(handlePopoverKeydown(escape, () => calls.push('close')), true);
+  assert.deepEqual(calls, ['prevent', 'close']);
+  const other = { key: 'Enter', preventDefault: () => calls.push('prevent') };
+  assert.equal(handlePopoverKeydown(other, () => calls.push('close')), false);
+  assert.deepEqual(calls, ['prevent', 'close']);
 });
 
 test('closeThenNavigate closes the settings modal before navigation', () => {

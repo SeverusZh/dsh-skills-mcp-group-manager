@@ -31,14 +31,12 @@ const reactStub = {
 
 const primitivesStub = {
   Button: () => null,
-  Menu: () => null,
-  MenuItemButton: () => null,
   SegmentedControl: () => null,
   Switch: () => null,
   Checkbox: () => null,
   IconSettingsOutlineRegular: () => null,
   IconChevronDownOutlineRegular: () => null,
-  IconCheckOutlineRegular: () => null,
+  useDismissOnOutsidePointer: () => {},
 };
 
 function evaluateBundle() {
@@ -136,7 +134,7 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(styleTags[0].dataset.plugin, 'dsh-skills-mcp-group-manager');
   assert.equal(styleTags[0].dataset.pluginCss, 'dsh-skills-mcp-group-manager/panel.css');
   assert.ok(styleTags[0].textContent.includes('.msm-panel'));
-  assert.ok(styleTags[0].textContent.includes('.msm-menu-check-icon'));
+  assert.ok(styleTags[0].textContent.includes('.msm-session-dialog'));
   assert.ok(styleTags[0].textContent.includes('.msm-settings'));
   assert.ok(styleTags[0].textContent.includes('var(--dsw-alias-'));
   // regression guard: the client must never mutate product layout via

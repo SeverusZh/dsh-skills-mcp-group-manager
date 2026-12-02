@@ -2,7 +2,7 @@
 
 # 🗂️ DeepSeek Harness Skills & MCPs 分组管理器
 
-**DSH 插件:分组管理 Skills、过滤模型技能目录、独立开关 MCP 服务器,原生菜单与设置页管理**
+**DSH 插件:分组管理 Skills、过滤模型技能目录、独立开关 MCP 服务器,原生弹层与设置页管理**
 
 [![npm version](https://img.shields.io/npm/v/dsh-skills-mcp-group-manager?style=flat-square&logo=npm)](https://www.npmjs.com/package/dsh-skills-mcp-group-manager)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-skills-mcp-group-manager?style=flat-square&logo=npm)](https://www.npmjs.com/package/dsh-skills-mcp-group-manager)
@@ -25,7 +25,7 @@ A DSH plugin that groups Skills, filters the model skill catalog, toggles MCP se
 - **🧠 注入过滤 / Injection Filtering** — 上下文只注入启用分组中出现的 Skill(并集去重,一次一个);未分组 Skill 默认不注入;切换分组实时刷新目录。
 - **🔌 MCP 管理 / MCP Management** — 枚举全部 MCP 服务器(profile 配置 + 用户新增),独立开关;用户新增的 MCP 动态挂载并持久化,重启自动恢复。
 - **💾 持久化 / Persistence** — `~/.dsh/mcp-skill-manager/state.json`(原子写),下次会话默认沿用上次分组设置。
-- **🖥️ UI** — 原生头部单菜单(`Button` + `Menu`):上半部分是会话分组复选与跟随全局,勾选即时写入;下半部分是全局分组管理与连接器入口。新会话模式选择器右侧提供“分组”紧凑入口,可在首条消息前预选本会话分组。全局管理在 `settings.section`(`skills-mcp`)中提供分组 / MCP / 连接器分段;连接器存在时隐藏 MCP 段并跳转官方连接器。旧会话分组 overlay 已移除;没有公开的设置页跳转 API,头部菜单的全局分组管理仍回退到旧浮动面板,设置页可从 Settings 进入。
+- **🖥️ UI** — 头部按钮打开锚定在下方的非模态 dialog 弹层:标题“会话分组”、跟随全局、分组复选、分隔线与全局分组管理 / 连接器按钮。复选框用原生 `Checkbox`,Tab 按 DOM 顺序移动,Escape 或外部点击关闭并还焦。新会话模式选择器右侧的“分组”入口复用同一套弹层内容,可在首条消息前预选本会话分组。全局管理在 `settings.section`(`skills-mcp`)中提供分组 / MCP / 连接器分段;连接器存在时隐藏 MCP 段并跳转官方连接器。旧会话分组 overlay 已移除;没有公开的设置页跳转 API,头部弹层的全局分组管理仍回退到旧浮动面板,设置页可从 Settings 进入。
 
 ## 🖼️ 界面预览 / Screenshots
 
@@ -59,7 +59,7 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 | 文件 | 说明 |
 | --- | --- |
 | `lib/index.js` | Host 半插件:状态模型、skill 目录过滤(shadow provider `skill-manager-filter`)、MCP 枚举/restrict/动态挂载(经 loader)、14 个 `manager_*` 工具、RPC 路由 `/plugins/dsh-mcp-skill-manager/rpc` |
-| `lib/client.js` | Client 半插件:原生头部单菜单 + 新会话预选 + 设置页 |
+| `lib/client.js` | Client 半插件:原生头部弹层 + 新会话预选 + 设置页 |
 | `lib/state.js` | 纯状态逻辑(零依赖) |
 | `lib/store.js` | 状态存储(原子写 + 序列化写链 + 容错读取) |
 | `scripts/cleanup.mjs` | `postuninstall` 清理脚本 |
@@ -75,7 +75,7 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 - 工具：`manager_session_get` 读取当前会话的覆盖与生效分组；`manager_session_set` 设置当前会话的覆盖，`enabledGroupIds` 传 `null` 恢复继承。两者都作用于调用方自己的会话。
 - RPC：`manager.session.get` 接收 `{ sessionId }`，`manager.session.set` 接收 `{ sessionId, enabledGroupIds }`；返回 `{ override, effectiveGroupIds }`，`override` 为 `null` 表示继承，未知会话或分组返回 `not-found`。
-- 界面：会话头部“Skills & MCP”按钮打开单一原生菜单；上半部分是本会话分组复选与“跟随全局”，勾选即时调用 `manager.session.set`；下半部分是全局分组管理（回退旧浮动面板）与连接器入口。新会话模式选择器右侧的“分组”入口使用同一套复选行与写入逻辑；尚未拿到会话或返回 `not-found` 时暂存选择，会话出现后只重试一次，不循环、不弹错误。旧会话分组 overlay 已移除。
+- 界面：会话头部“Skills & MCP”按钮打开锚定弹层；内部是本会话分组复选、“跟随全局”、全局分组管理与连接器入口。弹层为 `role="dialog"` 的非模态层，打开时聚焦首个控件，Tab 按原生顺序移动，Escape 或点击外部关闭并把焦点还给触发按钮。新会话模式选择器右侧的“分组”入口复用同一弹层与写入逻辑；尚未拿到会话或返回 `not-found` 时暂存选择，会话出现后只重试一次，不循环、不弹错误。旧会话分组 overlay 已移除。
 
 ## 🚦 错误码 / Error Codes
 
@@ -99,7 +99,7 @@ DSH 0.2.1 起兼容门禁优先读取 `engines.dsh`。本插件声明 **`engines
 
 | DSH 版本 | 状态 |
 | --- | --- |
-| 0.2.3-alpha.3 | ✅ 97 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
+| 0.2.3-alpha.3 | ✅ 98 项测试 / 真实 registry 探针 / 状态与 MCP RPC 实测 |
 
 > 只列出**实际跑过**的版本；未实测的不列。
 
