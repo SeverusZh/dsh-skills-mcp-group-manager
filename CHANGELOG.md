@@ -18,10 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   提供跳转提示；顶部菜单同步追加连接器入口。
 - 设置页跳转：没有公开的“打开某个设置分区”客户端服务；菜单的全局分组管理
   在第一期沿用旧浮动面板，设置页由 Settings 导航进入。
+- 新会话预选：在 `conversation.hero.options` 注册紧凑入口，首条消息前即可选择
+  本会话分组；未拿到会话或写入返回 `not-found` 时客户端暂存，会话出现后只重试一次。
+- 头部菜单合并：会话分组复选、跟随全局、全局分组管理与连接器入口收进同一个
+  原生 `Menu`；两个入口共用复选框行组件与覆盖写入逻辑。
+
+### Removed
+
+- 移除旧的会话分组 overlay、`SESSION_EVENT` 事件通道及其样式，避免与菜单交互并存。
 
 ### Changed
 
 - 全局分组管理从浮动面板迁移到设置页，控件改用原生 `Switch`、`Checkbox`、`Button`。
+- 会话分组改为勾选即时写入，不再维护弹层草稿 / 保存 / 丢弃。
 - 本地化：三处 slot label 改为 thunk，补齐英文单复数，中文术语统一为“技能”；
   新增头部菜单、设置页与连接器提示文案。
 

@@ -32,6 +32,7 @@ const reactStub = {
 const primitivesStub = {
   Button: () => null,
   Menu: () => null,
+  MenuItemButton: () => null,
   SegmentedControl: () => null,
   Switch: () => null,
   Checkbox: () => null,
@@ -122,6 +123,8 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(localeRegs[0].dicts.en['panel.title'], 'Skills & MCP manager');
   assert.equal(localeRegs[0].dicts.zh['header.label'], 'Skills & MCP');
   assert.equal(localeRegs[0].dicts.en['header.label'], 'Skills & MCP');
+  assert.equal(localeRegs[0].dicts.zh['hero.groups'], '分组');
+  assert.equal(localeRegs[0].dicts.en['hero.groups'], 'Groups');
   assert.equal(localeRegs[0].dicts.en['group.member'], '{count} skill');
   assert.equal(localeRegs[0].dicts.en['mcp.tool'], '{count} tool');
   assert.equal(localeRegs[0].dicts.zh['session.follow'], '跟随全局分组');
@@ -132,7 +135,7 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(styleTags[0].dataset.plugin, 'dsh-skills-mcp-group-manager');
   assert.equal(styleTags[0].dataset.pluginCss, 'dsh-skills-mcp-group-manager/panel.css');
   assert.ok(styleTags[0].textContent.includes('.msm-panel'));
-  assert.ok(styleTags[0].textContent.includes('.msm-session-popover'));
+  assert.ok(styleTags[0].textContent.includes('.msm-menu-check'));
   assert.ok(styleTags[0].textContent.includes('.msm-settings'));
   assert.ok(styleTags[0].textContent.includes('var(--dsw-alias-'));
   // regression guard: the client must never mutate product layout via
@@ -148,8 +151,8 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   // slot declarations: management panel, session popover, header button
   assert.deepEqual(slotInjects.map((entry) => entry.key), [
     'shell.overlay',
-    'shell.overlay',
     'conversation.session.header.actions',
+    'conversation.hero.options',
     'settings.section',
     'settings.section.icon',
   ]);
@@ -171,12 +174,13 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(typeof toggle.options.label, 'function');
   assert.equal(typeof toggle.component, 'function');
 
-  const session = slotRegs.find((entry) => entry.options.id === 'mcp-skill-manager-session-popover');
-  assert.ok(session, 'session popover registration present');
-  assert.equal(session.options.name, 'shell.overlay');
-  assert.equal(session.options.order, 71);
-  assert.equal(session.options.locale, 'mcp-skill-manager');
-  assert.equal(typeof session.component, 'function');
+  const hero = slotRegs.find((entry) => entry.options.id === 'mcp-skill-manager-hero-groups');
+  assert.ok(hero, 'new-session group entry present');
+  assert.equal(hero.options.name, 'conversation.hero.options');
+  assert.equal(hero.options.order, 10);
+  assert.equal(hero.options.locale, 'mcp-skill-manager');
+  assert.equal(typeof hero.options.label, 'function');
+  assert.equal(typeof hero.component, 'function');
 
   const settings = slotRegs.find((entry) => entry.options.id === 'skills-mcp' && entry.options.name === 'settings.section');
   assert.ok(settings, 'settings section registration present');

@@ -26,6 +26,7 @@ const reactStub = {
 const primitivesStub = {
   Button: () => null,
   Menu: () => null,
+  MenuItemButton: () => null,
   SegmentedControl: () => null,
   Switch: () => null,
   Checkbox: () => null,
@@ -207,8 +208,8 @@ test('connector tab presence controls header menu and settings segments', () => 
   const { hasConnectorTab, headerMenuActions, settingsSegmentIds } = evaluateBundle().__logic;
   assert.equal(hasConnectorTab([{ options: { id: 'installed' } }]), false);
   assert.equal(hasConnectorTab([{ options: { id: 'connectors' } }]), true);
-  assert.deepEqual(headerMenuActions(false), ['session-groups', 'global-groups']);
-  assert.deepEqual(headerMenuActions(true), ['session-groups', 'global-groups', 'connectors']);
+  assert.deepEqual(headerMenuActions(false), ['global-groups']);
+  assert.deepEqual(headerMenuActions(true), ['global-groups', 'connectors']);
   assert.deepEqual(settingsSegmentIds(false), ['groups', 'mcp', 'connectors']);
   assert.deepEqual(settingsSegmentIds(true), ['groups', 'connectors']);
 });
@@ -227,4 +228,32 @@ test('groupsDraftDirty detects name, switch, and membership changes', () => {
   assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'Renamed', enabled: true, skills: ['a'] }]), true);
   assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'One', enabled: false, skills: ['a'] }]), true);
   assert.equal(groupsDraftDirty(original, [{ id: 'g1', name: 'One', enabled: true, skills: [] }]), true);
+});
+
+test('session selection view switches between follow and override', () => {
+  const { sessionSelectionView, sessionOverridePayload } = evaluateBundle().__logic;
+  const groups = [{ id: 'a', enabled: true }, { id: 'b', enabled: false }];
+  assert.deepEqual(sessionSelectionView(null, groups), { followGlobal: true, selected: ['a'] });
+  assert.deepEqual(sessionSelectionView(['b'], groups), { followGlobal: false, selected: ['b'] });
+  assert.deepEqual(sessionSelectionView(['b', 'missing'], groups), { followGlobal: false, selected: ['b'] });
+  assert.equal(sessionOverridePayload(true, ['a']), null);
+  assert.deepEqual(sessionOverridePayload(false, ['a', 'b']), ['a', 'b']);
+});
+
+test('pending session selection retries once when a session id appears', () => {
+  const {
+    clearPendingSelection, stagePendingSelection, pendingSelectionReady, markPendingRetried,
+  } = evaluateBundle().__logic;
+  let pending = stagePendingSelection(clearPendingSelection(), null, ['a']);
+  assert.equal(pendingSelectionReady(pending, undefined), false);
+  assert.equal(pendingSelectionReady(pending, 'session-1'), true);
+  pending = markPendingRetried(pending);
+  assert.equal(pendingSelectionReady(pending, 'session-2'), false, 'the retry is spent');
+
+  let same = stagePendingSelection(clearPendingSelection(), 'session-1', null);
+  assert.equal(pendingSelectionReady(same, 'session-1'), false, 'same unavailable session does not loop');
+  assert.equal(pendingSelectionReady(same, 'session-2'), true, 'a new session may retry once');
+  same = markPendingRetried(same);
+  assert.equal(pendingSelectionReady(same, 'session-3'), false);
+  assert.equal(pendingSelectionReady(clearPendingSelection(), 'session-3'), false);
 });
