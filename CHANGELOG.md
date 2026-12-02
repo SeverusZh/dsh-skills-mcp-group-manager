@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 会话分组选择从 `Menu` 改为锚定触发按钮的非模态 `role="dialog"` 弹层；
   内部使用原生 `Checkbox`/`Button`，打开聚焦首个控件，Tab 按 DOM 顺序移动，
-  Escape 或外部点击关闭并还焦，修复旧菜单焦点模型不识别复选框的问题。
+  Enter/Space 切换，Escape 或外部点击关闭并还焦，修复旧菜单焦点模型不识别复选框的问题。
 - 设置页跳转连接器或 Plugins 前调用 `settings.section` 的 `close`，先关闭
   设置弹窗再导航。
 - 补弹层的“会话分组”标题与设置页成员区标题，使用已有的本地化键。
