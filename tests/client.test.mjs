@@ -32,10 +32,18 @@ const reactStub = {
 const primitivesStub = {
   Button: () => null,
   SegmentedControl: () => null,
+  SegmentedTabs: () => null,
   Switch: () => null,
   Checkbox: () => null,
+  Input: () => null,
+  Modal: () => null,
   IconSettingsOutlineRegular: () => null,
   IconChevronDownOutlineRegular: () => null,
+  IconCloseOutlineRegular: () => null,
+  IconEditOutlineRegular: () => null,
+  IconSearchOutlineRegular: () => null,
+  IconPlusOutlineRegular: () => null,
+  IconTrashOutlineRegular: () => null,
   useDismissOnOutsidePointer: () => {},
 };
 
@@ -133,7 +141,7 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(styleTags.length, 1);
   assert.equal(styleTags[0].dataset.plugin, 'dsh-skills-mcp-group-manager');
   assert.equal(styleTags[0].dataset.pluginCss, 'dsh-skills-mcp-group-manager/panel.css');
-  assert.ok(styleTags[0].textContent.includes('.msm-panel'));
+  assert.ok(styleTags[0].textContent.includes('.msm-dialog'));
   assert.ok(styleTags[0].textContent.includes('.msm-session-dialog'));
   assert.ok(styleTags[0].textContent.includes('.msm-settings'));
   assert.ok(styleTags[0].textContent.includes('var(--dsw-alias-'));
@@ -192,4 +200,23 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.ok(icon, 'settings section icon registration present');
   assert.equal(typeof icon.component, 'function');
 
+});
+
+test('global manager is the centered dialog host with the restored gear header icon', () => {
+  // The shell.overlay entry mounts the dialog host; the docked panel is gone.
+  assert.match(code, /}, ManagerDialogHost\)\);/, 'shell.overlay mounts the dialog host');
+  assert.ok(!/function ManagerPanel\(/.test(code), 'the docked panel implementation is removed');
+  assert.ok(!/window\.localStorage/.test(code), 'the dialog no longer restores an open state');
+
+  assert.match(code, /\.msm-dialog\[role=dialog\]\{[^}]*width:min\(960px,calc\(100vw - 48px\)\)/, 'dialog width token');
+  assert.match(code, /\.msm-dialog\[role=dialog\]\{[^}]*height:min\(720px,calc\(100vh - 48px\)\)/, 'dialog height token');
+  assert.match(code, /\.msm-dialog\.msm-dialog[^']*|h\(Modal, \{ open, onClose/, 'dialog renders through the primitives Modal');
+
+  const gear = [...code.matchAll(/icon: h\(GearIcon, \{ size: 14 \}\)/g)].length;
+  assert.equal(gear, 1, 'header passes the restored GearIcon once');
+  const heroStart = code.indexOf('function HeroSessionGroupsButton');
+  const heroEnd = code.indexOf('\n    }\n', heroStart);
+  assert.ok(heroStart > 0 && heroEnd > heroStart, 'hero entry found');
+  assert.ok(!/icon:/.test(code.slice(heroStart, heroEnd)), 'hero entry keeps the default trigger icon');
+  assert.ok(!code.includes('window.confirm'), 'no blocking confirm dialog remains');
 });

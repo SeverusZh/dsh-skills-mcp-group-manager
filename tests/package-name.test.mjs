@@ -35,20 +35,14 @@ test('style tag plugin identity uses the package name', () => {
   assert.ok(client.includes(`dataset.plugin = '${pkg.name}'`), 'style tag data-plugin uses the package name');
 });
 
-test('skill add/remove wiring passes (id, names) correctly (no id-character iteration)', () => {
-  // Regression for a real bug: a one-arg wrapper `(names) => onAddSkills(group.id, names)`
-  // at the GroupSection→GroupCard level swallowed the names array — GroupCard calls
-  // the prop with (group.id, namesArray), so the wrapper's first param `names` bound
-  // to the group id and `for (const name of names)` iterated the id's characters,
-  // adding each character of the group id as a skill.
-  // The ONLY legitimate one-arg wrappers are GroupCard→GroupDetail (the detail
-  // calls with a single names array).
-  const addOneArg = [...client.matchAll(/onAddSkills: \(names\) =>/g)].length;
-  assert.equal(addOneArg, 1, `exactly one one-arg onAddSkills wrapper (got ${addOneArg})`);
-  const removeOneArg = [...client.matchAll(/onRemoveSkills: \(names\) =>/g)].length;
-  assert.equal(removeOneArg, 1, `exactly one one-arg onRemoveSkills wrapper (got ${removeOneArg})`);
-  const addTwoArg = [...client.matchAll(/onAddSkills: \(id, names\) =>/g)].length;
-  assert.ok(addTwoArg >= 1, 'GroupSection→GroupCard uses a two-arg onAddSkills wrapper');
-  const removeTwoArg = [...client.matchAll(/onRemoveSkills: \(id, names\) =>/g)].length;
-  assert.ok(removeTwoArg >= 1, 'GroupSection→GroupCard uses a two-arg onRemoveSkills wrapper');
+test('skill add/remove wiring passes one names array (no id-character iteration)', () => {
+  // Regression for a real bug: a wrapper that forwarded a group id alongside
+  // the names array bound the array parameter to the id, so `for (const name
+  // of names)` iterated the id's characters. The editor now owns its selection
+  // sets and commits exactly one names array; no callback receives a group id.
+  assert.match(client, /onAddSkills\(\[\.\.\.picked\]\)/, 'editor commits picked names as one array');
+  assert.match(client, /onRemoveSkills\(\[\.\.\.removing\]\)/, 'editor commits removing names as one array');
+  assert.equal([...client.matchAll(/onAddSkills: addSkills,/g)].length, 1, 'dialog passes the names handler directly');
+  assert.equal([...client.matchAll(/onRemoveSkills: removeSkills,/g)].length, 1, 'dialog passes the names handler directly');
+  assert.ok(!/onAddSkills\(group\.id/.test(client), 'no group id reaches the add handler');
 });
