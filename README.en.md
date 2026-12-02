@@ -23,13 +23,11 @@
 - **🧠 Injection Filtering** — the context injects only the Skills that appear in enabled groups (union, deduplicated, one at a time); ungrouped Skills are not injected by default; switching groups refreshes the catalog live.
 - **🔌 MCP Management** — enumerate all MCP servers (profile config + user-added) and toggle them independently; user-added MCPs are mounted dynamically and persisted, restored automatically on restart.
 - **💾 Persistence** — `~/.dsh/mcp-skill-manager/state.json` (atomic write); the next session reuses the previous group settings by default.
-- **🖥️ UI** — the header button opens a non-modal dialog anchored below it: a "Session groups" title, follow-global, group checkboxes, a divider, and the global group / Connectors actions. Native `Checkbox` rows keep the normal Tab order; Escape or an outside click closes the dialog and returns focus to the trigger. A compact "Groups" entry to the right of the new-session mode selector reuses the same popover content and writer. Global management lives in a `settings.section` (`skills-mcp`) with groups / MCP / connectors segments; when the official Connectors plugin is present, the MCP segment is hidden and links to Connectors. The old session-group overlay is removed; because no public settings-navigation API exists, the header popover's global entry falls back to the old floating panel, while the settings page is available from Settings.
+- **🖥️ UI** — the header button opens an anchored popover with this session's group checkboxes, follow-global, global group management, and the Connectors entry; it is a non-modal `role="dialog"` that closes on Escape or an outside click and returns focus to the trigger. The new-session "Groups" entry reuses the same content. Global management is a centered wide dialog (about 960×720, list on the left, details on the right, save / discard in the footer): opening loads the snapshot, edits stay local, save writes the diff through the existing RPC methods, discard reloads, and deletion asks inline. The `settings.section` (`skills-mcp`) keeps groups / MCP / connectors segments. The Connectors entry opens the Plugins page's Connectors tab directly.
 
 ## 🖼️ 界面预览 / Screenshots
 
-The screenshot below comes from a throwaway local preview instance; the example data is for demonstration only:
-
-![Skills and MCP management panel](assets/screenshots/manager-panel.png)
+The manager is a centered modal: title row, Groups / MCP toolbar, a group list beside the detail pane, and a save / discard footer; the session popover stays anchored and non-modal. Preview screenshots will be recaptured with the new layout.
 
 ## 📦 安装 / Install
 
@@ -57,7 +55,7 @@ On uninstall pnpm runs the package's `postuninstall` script (`scripts/cleanup.mj
 | File | Description |
 | --- | --- |
 | `lib/index.js` | Host half-plugin: state model, skill catalog filtering (shadow provider `skill-manager-filter`), MCP enumeration / restrict / dynamic mount (via the loader), 14 `manager_*` tools, RPC route `/plugins/dsh-mcp-skill-manager/rpc` |
-| `lib/client.js` | Client half-plugin: native header popover + new-session preselection + settings page |
+| `lib/client.js` | Client half-plugin: centered manager dialog + native header popover + new-session preselection + settings page |
 | `lib/state.js` | Pure state logic (zero dependencies) |
 | `lib/store.js` | State storage (atomic write + serialized write chain + fault-tolerant read) |
 | `scripts/cleanup.mjs` | `postuninstall` cleanup script |
@@ -73,7 +71,7 @@ By default every session follows the global group toggles. A session can record 
 
 - Tools: `manager_session_get` reports the calling session's override and effective groups; `manager_session_set` sets it, with `enabledGroupIds: null` restoring inheritance. Both act on the caller's own session.
 - RPC: `manager.session.get` takes `{ sessionId }`; `manager.session.set` takes `{ sessionId, enabledGroupIds }`. Both return `{ override, effectiveGroupIds }`, where `override: null` means inheritance; unknown sessions or groups report `not-found`.
-- UI: the header "Skills & MCP" button opens an anchored non-modal dialog with this session's group checkboxes, "Follow global", global group management, and the Connectors entry. It uses native Checkbox rows, focuses the first control on open, keeps the normal Tab order, toggles with Enter or Space, and closes on Escape or an outside click while returning focus to the trigger. The new-session "Groups" entry to the right of the mode selector reuses the same popover and write path. When no session id is available or the write returns `not-found`, the selection is staged and retried once when a session appears, without looping or showing an error. The old session-group overlay is removed.
+- UI: the header "Skills & MCP" button (gear icon) opens an anchored non-modal dialog with this session's group checkboxes, "Follow global", global group management, and the Connectors entry. It focuses the first control on open, keeps the normal Tab order, toggles with Enter or Space, and closes on Escape or an outside click while returning focus to the trigger. "Global group management" opens the centered wide manager dialog. The new-session "Groups" entry to the right of the mode selector reuses the same popover and write path. When no session id is available or the write returns `not-found`, the selection is staged and retried once when a session appears, without looping or showing an error. The old session-group overlay is removed.
 
 ## 🚦 Error Codes
 

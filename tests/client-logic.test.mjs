@@ -26,10 +26,18 @@ const reactStub = {
 const primitivesStub = {
   Button: () => null,
   SegmentedControl: () => null,
+  SegmentedTabs: () => null,
   Switch: () => null,
   Checkbox: () => null,
+  Input: () => null,
+  Modal: () => null,
   IconSettingsOutlineRegular: () => null,
   IconChevronDownOutlineRegular: () => null,
+  IconCloseOutlineRegular: () => null,
+  IconEditOutlineRegular: () => null,
+  IconSearchOutlineRegular: () => null,
+  IconPlusOutlineRegular: () => null,
+  IconTrashOutlineRegular: () => null,
   useDismissOnOutsidePointer: () => {},
 };
 
@@ -330,4 +338,67 @@ test('closeThenNavigate closes the settings modal before navigation', () => {
   const noClose = [];
   closeThenNavigate(undefined, () => noClose.push('navigate'));
   assert.deepEqual(noClose, ['navigate']);
+});
+
+test('filterGroupRows: filters the rail by name, case-insensitively, keeping order', () => {
+  const { filterGroupRows } = evaluateBundle().__logic;
+  const groups = [
+    { id: 'a', name: 'Frontend', enabled: true, skills: [] },
+    { id: 'b', name: 'backend', enabled: true, skills: [] },
+    { id: 'c', name: 'Data', enabled: true, skills: [] },
+  ];
+  assert.deepEqual(filterGroupRows(groups, ''), groups);
+  assert.deepEqual(filterGroupRows(groups, 'END'), [groups[0], groups[1]]);
+  assert.deepEqual(filterGroupRows(groups, 'zzz'), []);
+});
+
+test('groupDraftOperations: identical draft yields no operations', () => {
+  const { groupDraftOperations } = evaluateBundle().__logic;
+  const groups = [
+    { id: 'g1', name: 'One', enabled: true, skills: ['alpha'] },
+    { id: 'g2', name: 'Two', enabled: false, skills: [] },
+  ];
+  assert.deepEqual(groupDraftOperations(groups, JSON.parse(JSON.stringify(groups))), {
+    deletions: [], creations: [], updates: [],
+  });
+});
+
+test('groupDraftOperations: reports rename, enable and skill deltas per group', () => {
+  const { groupDraftOperations } = evaluateBundle().__logic;
+  const original = [
+    { id: 'g1', name: 'One', enabled: true, skills: ['alpha', 'beta'] },
+    { id: 'g2', name: 'Two', enabled: true, skills: ['gamma'] },
+  ];
+  const draft = [
+    { id: 'g1', name: 'One renamed', enabled: false, skills: ['alpha', 'delta'] },
+    { id: 'g2', name: 'Two', enabled: true, skills: ['gamma'] },
+  ];
+  assert.deepEqual(groupDraftOperations(original, draft), {
+    deletions: [],
+    creations: [],
+    updates: [{ id: 'g1', name: 'One renamed', enabled: false, addSkills: ['delta'], removeSkills: ['beta'] }],
+  });
+});
+
+test('groupDraftOperations: reports deletions and trimmed creations', () => {
+  const { groupDraftOperations } = evaluateBundle().__logic;
+  const original = [{ id: 'g1', name: 'One', enabled: true, skills: [] }];
+  const draft = [
+    { id: 'new:7', name: '  Fresh  ', enabled: false, skills: ['alpha'] },
+  ];
+  assert.deepEqual(groupDraftOperations(original, draft), {
+    deletions: ['g1'],
+    creations: [{ name: 'Fresh', enabled: false, skills: ['alpha'] }],
+    updates: [],
+  });
+});
+
+test('connectorsNavigationPlan: openTab, page store, DOM tab, and none', () => {
+  const { connectorsNavigationPlan } = evaluateBundle().__logic;
+  assert.equal(connectorsNavigationPlan({ hasOpenTab: true, hasOpenList: true, hasPageStore: true, hasTabLabel: true }), 'open-tab');
+  assert.equal(connectorsNavigationPlan({ hasOpenTab: false, hasOpenList: true, hasPageStore: true, hasTabLabel: true }), 'page-store');
+  assert.equal(connectorsNavigationPlan({ hasOpenTab: false, hasOpenList: true, hasPageStore: false, hasTabLabel: true }), 'dom-tab');
+  assert.equal(connectorsNavigationPlan({ hasOpenTab: false, hasOpenList: true, hasPageStore: false, hasTabLabel: false }), 'none');
+  assert.equal(connectorsNavigationPlan({ hasOpenTab: false, hasOpenList: false, hasPageStore: true, hasTabLabel: true }), 'none');
+  assert.equal(connectorsNavigationPlan(null), 'none');
 });
