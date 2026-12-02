@@ -402,3 +402,64 @@ test('connectorsNavigationPlan: openTab, page store, DOM tab, and none', () => {
   assert.equal(connectorsNavigationPlan({ hasOpenTab: false, hasOpenList: false, hasPageStore: true, hasTabLabel: true }), 'none');
   assert.equal(connectorsNavigationPlan(null), 'none');
 });
+
+test('openConnectorsTab: prefers a future openTab', () => {
+  const { openConnectorsTab } = evaluateBundle().__logic;
+  const calls = [];
+  const ctx = {
+    get: () => ({ openTab: (tab) => calls.push(['openTab', tab]) }),
+    slots: { entries: () => [] },
+  };
+  assert.equal(openConnectorsTab(ctx), true);
+  assert.deepEqual(calls, [['openTab', 'connectors']]);
+});
+
+test('openConnectorsTab: uses the Plugins page store and self-checks the tab', () => {
+  const { openConnectorsTab } = evaluateBundle().__logic;
+  const calls = [];
+  let tab = 'installed';
+  const page = {
+    actions: { setTab: (next) => { calls.push(['setTab', next]); tab = next; } },
+    getSnapshot: () => ({ tab }),
+  };
+  const ctx = {
+    get: () => ({ openList: () => { calls.push(['openList']); } }),
+    slots: { entries: (key) => (key === 'main'
+      ? [{ options: { key: 'plugins' }, store: { create: () => page } }]
+      : []) },
+  };
+  assert.equal(openConnectorsTab(ctx), true);
+  assert.deepEqual(calls, [['openList'], ['setTab', 'connectors']]);
+});
+
+test('openConnectorsTab: reports failure when the page store keeps the installed tab', () => {
+  const { openConnectorsTab } = evaluateBundle().__logic;
+  const page = { actions: { setTab: () => {} }, getSnapshot: () => ({ tab: 'installed' }) };
+  const ctx = {
+    get: () => ({ openList: () => {} }),
+    slots: { entries: (key) => (key === 'main'
+      ? [{ options: { key: 'plugins' }, store: { create: () => page } }]
+      : []) },
+  };
+  assert.equal(openConnectorsTab(ctx), false);
+});
+
+test('openConnectorsTab: falls back to clicking the labeled tab', () => {
+  const plugin = evaluateBundle();
+  const calls = [];
+  globalThis.document.querySelectorAll = () => [{ textContent: '连接器', click: () => calls.push('click') }];
+  const ctx = {
+    get: () => ({ openList: () => calls.push('openList') }),
+    slots: { entries: (key) => (key === 'plugins.tab'
+      ? [{ options: { id: 'connectors', label: () => '连接器' } }]
+      : []) },
+  };
+  assert.equal(plugin.__logic.openConnectorsTab(ctx), true);
+  assert.deepEqual(calls, ['openList', 'click']);
+});
+
+test('openConnectorsTab: returns false without plugin navigation', () => {
+  const { openConnectorsTab } = evaluateBundle().__logic;
+  assert.equal(openConnectorsTab({ get: () => undefined }), false);
+  assert.equal(openConnectorsTab(null), false);
+});

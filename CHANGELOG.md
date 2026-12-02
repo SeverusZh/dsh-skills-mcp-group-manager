@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
-- `npm test` 107 项全部通过；新增草稿差异、分组搜索过滤与连接器导航分支的纯逻辑用例。
+- `npm test` 112 项全部通过；新增草稿差异、分组搜索过滤与 `openConnectorsTab` 的 openTab / page store / DOM 三种分支用例。
 
 ## 0.5.1 - 2026-12-02
 
