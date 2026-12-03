@@ -221,6 +221,44 @@ test('connector tab presence controls popover actions and settings segments', ()
   assert.deepEqual(settingsSegmentIds(true), ['groups', 'connectors']);
 });
 
+test('session popover footer actions expose global management for the hero', () => {
+  const { sessionPopoverActions } = evaluateBundle().__logic;
+  const events = [];
+  const dispatch = globalThis.window.dispatchEvent;
+  globalThis.window.dispatchEvent = (event) => { events.push(event); };
+  try {
+    const labels = { 'menu.globalGroups': 'Global group management', 'menu.connectors': 'Connectors' };
+    const t = (key) => labels[key];
+    const hero = sessionPopoverActions(t, false);
+    assert.deepEqual(hero.map((action) => action.id), ['global-groups']);
+    assert.equal(hero[0].label, 'Global group management');
+
+    const trigger = { id: 'hero-trigger' };
+    hero[0].onSelect(trigger);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].type, 'mcp-skill-manager:open-panel');
+    assert.deepEqual(events[0].detail, { tab: 'groups', trigger });
+
+    const header = sessionPopoverActions(t, true);
+    assert.deepEqual(header.map((action) => action.id), ['global-groups', 'connectors']);
+    assert.equal(header[1].label, 'Connectors');
+  } finally {
+    globalThis.window.dispatchEvent = dispatch;
+  }
+});
+
+test('popover footer actions close the popover before opening the manager', () => {
+  const { runPopoverAction } = evaluateBundle().__logic;
+  const calls = [];
+  const trigger = { id: 'hero-trigger' };
+  runPopoverAction(
+    () => calls.push(['close']),
+    (target) => calls.push(['open', target]),
+    trigger,
+  );
+  assert.deepEqual(calls, [['close'], ['open', trigger]]);
+});
+
 test('countKey chooses the singular key only for one item', () => {
   const { countKey } = evaluateBundle().__logic;
   assert.equal(countKey('group.member', 'group.members', 1), 'group.member');

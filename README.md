@@ -25,7 +25,7 @@ A DSH plugin that groups Skills, filters the model skill catalog, toggles MCP se
 - **🧠 注入过滤 / Injection Filtering** — 上下文只注入启用分组中出现的 Skill(并集去重,一次一个);未分组 Skill 默认不注入;切换分组实时刷新目录。
 - **🔌 MCP 管理 / MCP Management** — 枚举全部 MCP 服务器(profile 配置 + 用户新增),独立开关;用户新增的 MCP 动态挂载并持久化,重启自动恢复。
 - **💾 持久化 / Persistence** — `~/.dsh/mcp-skill-manager/state.json`(原子写),下次会话默认沿用上次分组设置。
-- **🖥️ UI** — 头部按钮打开锚定弹层：本会话分组复选、跟随全局、全局分组管理与连接器入口；弹层为 `role="dialog"` 的非模态层，Escape 或外部点击关闭并把焦点还给触发按钮。新会话模式选择器右侧的“Skills”入口复用同一套弹层内容，弹层标题为“会话Skills分组”。全局分组管理改为居中宽幅模态窗口（约 960×720，左列表右详情，底栏保存 / 放弃）：打开时拉取快照，编辑只改本地，保存按差异调用既有 RPC，放弃重新加载；删除在行内二次确认。设置分区 `settings.section`（`skills-mcp`）保留分组 / MCP / 连接器分段。连接器入口直接打开插件页的“连接器”标签。
+- **🖥️ UI** — 头部按钮打开锚定弹层：本会话分组复选、跟随全局、全局分组管理与连接器入口；弹层为 `role="dialog"` 的非模态层，Escape 或外部点击关闭并把焦点还给触发按钮。新会话模式选择器右侧的“Skills”入口复用同一套弹层内容，弹层标题为“会话Skills分组”；该弹层底部以 1px 分隔线收束，右下角提供“全局分组管理”动作，点击先关闭弹层再由 `OPEN_PANEL_EVENT` 打开管理窗口，关闭路径不还焦到已移除的触发按钮，避免抢走窗口焦点。全局分组管理为居中宽幅模态窗口（约 960×720，左列表右详情，底栏保存 / 放弃）：打开时拉取快照，编辑只改本地，保存按差异调用既有 RPC，放弃重新加载；删除在行内二次确认。设置分区 `settings.section`（`skills-mcp`）保留分组 / MCP / 连接器分段。连接器入口直接打开插件页的“连接器”标签。
 
 ## 🖼️ 界面预览 / Screenshots
 
@@ -73,7 +73,7 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 - 工具：`manager_session_get` 读取当前会话的覆盖与生效分组；`manager_session_set` 设置当前会话的覆盖，`enabledGroupIds` 传 `null` 恢复继承。两者都作用于调用方自己的会话。
 - RPC：`manager.session.get` 接收 `{ sessionId }`，`manager.session.set` 接收 `{ sessionId, enabledGroupIds }`；返回 `{ override, effectiveGroupIds }`，`override` 为 `null` 表示继承，未知会话或分组返回 `not-found`。
-- 界面：会话头部“Skills & MCP”按钮（齿轮图标）打开锚定弹层；内部是本会话分组复选、“跟随全局”、全局分组管理与连接器入口。弹层为 `role="dialog"` 的非模态层，打开时聚焦首个控件，Tab 按原生顺序移动，Enter/Space 切换，Escape 或点击外部关闭并把焦点还给触发按钮。“全局分组管理”打开居中宽幅管理窗口。新会话模式选择器右侧的“Skills”入口复用同一弹层与写入逻辑，弹层标题为“会话Skills分组”；尚未拿到会话或返回 `not-found` 时暂存选择，会话出现后只重试一次，不循环、不弹错误。旧会话分组 overlay 已移除。
+- 界面：会话头部“Skills & MCP”按钮（齿轮图标）打开锚定弹层；内部是本会话分组复选、“跟随全局”、全局分组管理与连接器入口。弹层为 `role="dialog"` 的非模态层，打开时聚焦首个控件，Tab 按原生顺序移动，Enter/Space 切换，Escape 或点击外部关闭并把焦点还给触发按钮。“全局分组管理”打开居中宽幅管理窗口。新会话模式选择器右侧的“Skills”入口复用同一弹层与写入逻辑，弹层标题为“会话Skills分组”，底部右侧同一位置提供“全局分组管理”；点击后先关闭弹层再打开管理窗口，焦点由管理窗口接管。尚未拿到会话或返回 `not-found` 时暂存选择，会话出现后只重试一次，不循环、不弹错误。旧会话分组 overlay 已移除。
 
 ## 🚦 错误码 / Error Codes
 
