@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- 新会话入口：图标改为与头部入口一致的 `GearIcon`（圆点加八条细射线），文案由“分组”改为
+  `Skills`（英文同为 `Skills`）；入口弹层标题改为“会话Skills分组” / `Session skills groups`，
+  头部弹层复用同一标题键，两处保持一致。
+
 ## 0.5.2 - 2026-12-02
 
 ### Added

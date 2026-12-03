@@ -130,8 +130,12 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(localeRegs[0].dicts.en['panel.title'], 'Skills & MCP manager');
   assert.equal(localeRegs[0].dicts.zh['header.label'], 'Skills & MCP');
   assert.equal(localeRegs[0].dicts.en['header.label'], 'Skills & MCP');
-  assert.equal(localeRegs[0].dicts.zh['hero.groups'], '分组');
-  assert.equal(localeRegs[0].dicts.en['hero.groups'], 'Groups');
+  assert.equal(localeRegs[0].dicts.zh['hero.groups'], 'Skills');
+  assert.equal(localeRegs[0].dicts.en['hero.groups'], 'Skills');
+  assert.equal(localeRegs[0].dicts.zh['hero.title'], '会话Skills分组');
+  assert.equal(localeRegs[0].dicts.en['hero.title'], 'Session skills groups');
+  assert.equal(localeRegs[0].dicts.zh['menu.sessionGroups'], '会话Skills分组');
+  assert.equal(localeRegs[0].dicts.en['menu.sessionGroups'], 'Session skills groups');
   assert.equal(localeRegs[0].dicts.en['group.member'], '{count} skill');
   assert.equal(localeRegs[0].dicts.en['mcp.tool'], '{count} tool');
   assert.equal(localeRegs[0].dicts.zh['session.follow'], '跟随全局分组');
@@ -182,7 +186,7 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(typeof toggle.component, 'function');
 
   const hero = slotRegs.find((entry) => entry.options.id === 'mcp-skill-manager-hero-groups');
-  assert.ok(hero, 'new-session group entry present');
+  assert.ok(hero, 'new-session Skills entry present');
   assert.equal(hero.options.name, 'conversation.hero.options');
   assert.equal(hero.options.order, 10);
   assert.equal(hero.options.locale, 'mcp-skill-manager');
@@ -202,7 +206,7 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
 
 });
 
-test('global manager is the centered dialog host with the restored gear header icon', () => {
+test('global manager is the centered dialog host and both session entries use the GearIcon', () => {
   // The shell.overlay entry mounts the dialog host; the docked panel is gone.
   assert.match(code, /}, ManagerDialogHost\)\);/, 'shell.overlay mounts the dialog host');
   assert.ok(!/function ManagerPanel\(/.test(code), 'the docked panel implementation is removed');
@@ -213,10 +217,11 @@ test('global manager is the centered dialog host with the restored gear header i
   assert.match(code, /\.msm-dialog\.msm-dialog[^']*|h\(Modal, \{ open, onClose/, 'dialog renders through the primitives Modal');
 
   const gear = [...code.matchAll(/icon: h\(GearIcon, \{ size: 14 \}\)/g)].length;
-  assert.equal(gear, 1, 'header passes the restored GearIcon once');
+  assert.equal(gear, 2, 'header and hero both pass the GearIcon');
   const heroStart = code.indexOf('function HeroSessionGroupsButton');
   const heroEnd = code.indexOf('\n    }\n', heroStart);
   assert.ok(heroStart > 0 && heroEnd > heroStart, 'hero entry found');
-  assert.ok(!/icon:/.test(code.slice(heroStart, heroEnd)), 'hero entry keeps the default trigger icon');
+  assert.match(code.slice(heroStart, heroEnd), /icon: h\(GearIcon, \{ size: 14 \}\)/, 'hero entry reuses the GearIcon');
+  assert.match(code, /h\('h2', \{ id: ids\.title, className: 'msm-session-dialog-title' \}, t\('menu\.sessionGroups'\)\)/, 'header and hero popovers share one title key');
   assert.ok(!code.includes('window.confirm'), 'no blocking confirm dialog remains');
 });
