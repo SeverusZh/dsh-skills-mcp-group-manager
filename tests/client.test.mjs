@@ -140,6 +140,8 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(localeRegs[0].dicts.en['mcp.tool'], '{count} tool');
   assert.equal(localeRegs[0].dicts.zh['session.follow'], '跟随全局分组');
   assert.equal(localeRegs[0].dicts.en['session.follow'], 'Follow global groups');
+  assert.equal(localeRegs[0].dicts.zh['menu.globalGroups'], '全局分组管理');
+  assert.equal(localeRegs[0].dicts.en['menu.globalGroups'], 'Global group management');
 
   // stylesheet: one style tag, fiber-scoped disposer removes it
   assert.equal(styleTags.length, 1);
@@ -147,6 +149,7 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(styleTags[0].dataset.pluginCss, 'dsh-skills-mcp-group-manager/panel.css');
   assert.ok(styleTags[0].textContent.includes('.msm-dialog'));
   assert.ok(styleTags[0].textContent.includes('.msm-session-dialog'));
+  assert.match(styleTags[0].textContent, /\.msm-session-dialog-divider\{[^}]*flex:0 0 100%/, 'footer divider spans the popover');
   assert.ok(styleTags[0].textContent.includes('.msm-settings'));
   assert.ok(styleTags[0].textContent.includes('var(--dsw-alias-'));
   // regression guard: the client must never mutate product layout via
@@ -221,7 +224,10 @@ test('global manager is the centered dialog host and both session entries use th
   const heroStart = code.indexOf('function HeroSessionGroupsButton');
   const heroEnd = code.indexOf('\n    }\n', heroStart);
   assert.ok(heroStart > 0 && heroEnd > heroStart, 'hero entry found');
-  assert.match(code.slice(heroStart, heroEnd), /icon: h\(GearIcon, \{ size: 14 \}\)/, 'hero entry reuses the GearIcon');
+  const heroSource = code.slice(heroStart, heroEnd);
+  assert.match(heroSource, /icon: h\(GearIcon, \{ size: 14 \}\)/, 'hero entry reuses the GearIcon');
+  assert.match(heroSource, /actions: sessionPopoverActions\(t, false\)/, 'hero popover passes only the global management action');
+  assert.match(code, /runPopoverAction\(dismiss, action\.onSelect, triggerRef\.current\)/, 'footer actions close the popover before opening the manager');
   assert.match(code, /h\('h2', \{ id: ids\.title, className: 'msm-session-dialog-title' \}, t\('menu\.sessionGroups'\)\)/, 'header and hero popovers share one title key');
   assert.ok(!code.includes('window.confirm'), 'no blocking confirm dialog remains');
 });

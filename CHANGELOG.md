@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- 新会话入口：`Skills` 弹层底部新增 1px 分隔线与右对齐操作区，提供 ghost 按钮
+  “全局分组管理” / `Global group management`；动作列表与头部弹层共用
+  `sessionPopoverActions`，本入口只含全局管理一项，不引入连接器入口。
+- 点击时序：先关闭弹层，再经既有 `OPEN_PANEL_EVENT` 打开居中管理窗口；关闭路径不还焦到
+  已移除的触发按钮，避免抢走管理窗口的焦点。
+- 测试：新增动作构成、打开事件载荷与关闭先于打开的时序用例；`npm test` 114 项全部通过。
+
 ## 0.5.3 - 2026-12-03
 
 ### Changed
