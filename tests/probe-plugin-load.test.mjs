@@ -46,6 +46,7 @@ const MANAGER_TOOL_NAMES = [
   'manager_mcp_toggle',
   'manager_mcp_add',
   'manager_mcp_remove',
+  'manager_mcp_import_to_connector',
 ];
 
 test('probe: plugin loads on a real cordis context without workspaceRegistry', { skip: dsh === undefined && 'dsh packages not installed' }, async () => {

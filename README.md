@@ -23,7 +23,7 @@ A DSH plugin that groups Skills, filters the model skill catalog, toggles MCP se
 
 - **🎯 Skill 分组 / Skill Groups** — 创建/重命名/删除分组,分组可折叠;成员与挑选器均为列表 + 多选,支持搜索过滤后的全选/全不选与批量增删。
 - **🧠 注入过滤 / Injection Filtering** — 上下文只注入启用分组中出现的 Skill(并集去重,一次一个);未分组 Skill 默认不注入;切换分组实时刷新目录。
-- **🔌 MCP 管理 / MCP Management** — 枚举全部 MCP 服务器(profile 配置 + 用户新增),独立开关;用户新增的 MCP 动态挂载并持久化,重启自动恢复。
+- **🔌 MCP 管理 / MCP Management** — 枚举全部 MCP 服务器(profile 配置 + 用户新增),独立开关;用户新增的 MCP 动态挂载并持久化,重启自动恢复。官方连接器存在时,可在管理窗口把用户新增的服务器导入官方连接器配置。
 - **💾 持久化 / Persistence** — `~/.dsh/mcp-skill-manager/state.json`(原子写),下次会话默认沿用上次分组设置。
 - **🖥️ UI** — 头部按钮打开锚定弹层：本会话分组复选、跟随全局、全局分组管理与连接器入口；弹层为 `role="dialog"` 的非模态层，Escape 或外部点击关闭并把焦点还给触发按钮。新会话模式选择器右侧的“Skills”入口复用同一套弹层内容，弹层标题为“会话Skills分组”；该弹层底部以 1px 分隔线收束，右下角提供“全局分组管理”动作，点击先关闭弹层再由 `OPEN_PANEL_EVENT` 打开管理窗口，关闭路径不还焦到已移除的触发按钮，避免抢走窗口焦点。全局分组管理为居中宽幅模态窗口（约 960×720，左列表右详情，底栏保存 / 放弃）：打开时拉取快照，编辑只改本地，保存按差异调用既有 RPC，放弃重新加载；删除在行内二次确认。设置分区 `settings.section`（`skills-mcp`）保留分组 / MCP / 连接器分段。连接器入口直接打开插件页的“连接器”标签。
 
@@ -56,7 +56,7 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 | 文件 | 说明 |
 | --- | --- |
-| `lib/index.js` | Host 半插件:状态模型、skill 目录过滤(shadow provider `skill-manager-filter`)、MCP 枚举/restrict/动态挂载(经 loader)、14 个 `manager_*` 工具、RPC 路由 `/plugins/dsh-mcp-skill-manager/rpc` |
+| `lib/index.js` | Host 半插件:状态模型、skill 目录过滤(shadow provider `skill-manager-filter`)、MCP 枚举/restrict/动态挂载(经 loader)、15 个 `manager_*` 工具、RPC 路由 `/plugins/dsh-mcp-skill-manager/rpc` |
 | `lib/client.js` | Client 半插件:居中管理窗口 + 原生头部弹层 + 新会话预选 + 设置页 |
 | `lib/state.js` | 纯状态逻辑(零依赖) |
 | `lib/store.js` | 状态存储(原子写 + 序列化写链 + 容错读取) |
@@ -65,7 +65,14 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 ## 🛠️ 工具 / Tools
 
-`manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`、`manager_skills_list`、`manager_session_get/set`、`manager_mcp_list/toggle/add/remove`。
+`manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`、`manager_skills_list`、`manager_session_get/set`、`manager_mcp_list/toggle/add/remove/import_to_connector`。
+
+## 🔌 导入官方连接器 / Import to Connectors
+
+官方连接器存在时，管理窗口的 MCP 页会为用户新增的服务器显示“导入官方连接器”。导入先卸载旧动态挂载，再通过官方 `connectors` 服务写入 profile 补丁行；成功后移除插件条目，失败时恢复原挂载与状态。若部分写入留下官方行，插件会尝试清理并在无法清理时于错误中指明残留行，此时旧挂载不会恢复、state 保留。已禁用的服务器导入时仍会先以启用状态写入并短暂启动，随后切换到关闭；无法启动的禁用服务器会被拒绝导入并保留原状态。命令与参数按官方连接器表单规则去除首尾空白，非空普通环境变量值存入凭据服务并写成凭据引用，已有的 `${credential:...}` 模板保持原样。profile 配置的服务器不可导入。
+
+- RPC：`manager.mcp.importToConnector` 接收 `{ serverName }`。
+- 工具：`manager_mcp_import_to_connector`。
 
 ## 🧩 会话级分组覆盖 / Per-Session Overrides
 
@@ -81,8 +88,11 @@ RPC 失败信封保留 `error` 字符串，并附 `code` 与可选的 `fields`�
 
 | 错误码 | 含义 | 触发场景 |
 | --- | --- | --- |
-| `invalid-args` | 调用参数不合法或状态冲突 | group / MCP 参数缺失、类型错误或取值越界，如 `enabled` 非布尔、`serverName` 不合法、`transport` 未知；重复添加已管理的 MCP 服务器或删除 profile 配置的服务器 |
+| `invalid-args` | 调用参数不合法或状态冲突 | group / MCP 参数缺失、类型错误或取值越界，如 `enabled` 非布尔、`serverName` 不合法、`transport` 未知；重复添加已管理的 MCP 服务器、删除或导入 profile 配置的服务器 |
 | `not-found` | 引用的实体不存在 | 未知 group id、未知 sessionId、未知 MCP `serverName` |
+| `unavailable` | 官方连接器集成不可用 | 官方 Connectors 服务缺失，或其配置在当前 profile 不可用 |
+| `conflict` | 官方连接器配置已变化 | 读取 revision 后官方服务器行发生变化 |
+| `refused` | 官方连接器拒绝导入 | 名称冲突、配置校验失败、行无法启动或禁用切换失败 |
 | `forbidden-origin` | 请求来源不被允许 | RPC 跨源请求、Origin 为 `null`、Origin 带 userinfo 或与请求 Host 不一致 |
 | `unknown-method` | 未知 RPC 方法 | 请求的 RPC `method` 未注册，如方法名拼写错误或旧客户端调用已移除的方法 |
 | `internal` | 未分类的内部错误 | 非 `McpError` 的其他失败，如状态读写失败或请求体 JSON 解析失败 |
