@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { apply } from '../lib/index.js';
 
 /** Minimal fake ctx capturing every registration the host half performs. */
-function fakeCtx() {
+function fakeCtx(options = {}) {
   const tools = [];
   const mounted = new Map();
   const ctx = {
@@ -44,7 +44,7 @@ function fakeCtx() {
     },
     on() { return () => {}; },
     effect() { return () => {}; },
-    get() { return undefined; },
+    get(key) { return key === 'connectors' ? options.connectors : undefined; },
     plugin() { throw new Error('ctx.plugin should not be called in this test'); },
   };
   return { ctx, tools, mounted };
@@ -83,7 +83,18 @@ test('mutation tools echo the affected entity and match their output schemas', a
   const previousHome = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
   try {
-    const { ctx, tools, mounted } = fakeCtx();
+    const saved = [];
+    const connectors = {
+      async *watchServers() {
+        yield { available: true, revision: 'rev-1', servers: [] };
+      },
+      async saveServer(draft, revision) {
+        saved.push({ draft, revision });
+      },
+      async setServerEnabled() {},
+      async removeServer() {},
+    };
+    const { ctx, tools, mounted } = fakeCtx({ connectors });
     apply(ctx, {});
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     const run = async (name, args) => {
@@ -129,6 +140,26 @@ test('mutation tools echo the affected entity and match their output schemas', a
     assert.ok(mounted.has('msm-mcp-demo'), 'enable remounts the server');
     assert.deepEqual(await run('manager_mcp_remove', { serverName: 'demo' }), { serverName: 'demo' });
     assert.ok(!mounted.has('msm-mcp-demo'), 'remove unmounts the server');
+
+    await run('manager_mcp_add', {
+      serverName: 'official',
+      transport: 'stdio',
+      command: 'node',
+      args: ['server.js'],
+      env: { TOKEN: 'secret-value' },
+    });
+    assert.ok(mounted.has('msm-mcp-official'), 'the server is mounted before import');
+    assert.deepEqual(
+      await run('manager_mcp_import_to_connector', { serverName: 'official' }),
+      { serverName: 'official' },
+    );
+    assert.ok(!mounted.has('msm-mcp-official'), 'import unmounts the old dynamic mount');
+    assert.equal(saved.length, 1, 'the official saveServer receives one draft');
+    assert.equal(saved[0].revision, 'rev-1', 'the save names the watched revision');
+    assert.equal(saved[0].draft.name, 'official');
+    assert.equal(saved[0].draft.transport, 'stdio');
+    assert.equal(saved[0].draft.auth, 'none');
+    assert.deepEqual(saved[0].draft.env, [{ key: 'TOKEN', value: 'secret-value', secret: true }]);
 
     // Read-only tools keep matching their (already real) schemas.
     assert.deepEqual(await run('manager_groups_list', {}), { groups: [] });

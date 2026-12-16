@@ -48,6 +48,7 @@ const MANAGER_TOOL_NAMES = [
   'manager_mcp_toggle',
   'manager_mcp_add',
   'manager_mcp_remove',
+  'manager_mcp_import_to_connector',
 ];
 
 test('probe: every manager_* tool schema passes the real DSH JSON-schema validator', { skip: dsh === undefined && 'dsh packages not installed' }, async () => {

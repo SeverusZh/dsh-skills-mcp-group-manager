@@ -83,6 +83,7 @@ test('__logic is exported from the bundle', () => {
     'toggleAllMembers', 'addSelectedToGroup', 'removeSelectedFromGroup',
     'normalizeOverride', 'sessionOverrideDraft', 'isSessionUnavailable', 'toggleGroupId',
     'sessionMemberKey', 'sessionSelectionDirty', 'rpcFailure',
+    'isImportableMcp',
   ]) {
     assert.equal(typeof plugin.__logic[fn], 'function', `${fn} exported`);
   }
@@ -500,4 +501,15 @@ test('openConnectorsTab: returns false without plugin navigation', () => {
   const { openConnectorsTab } = evaluateBundle().__logic;
   assert.equal(openConnectorsTab({ get: () => undefined }), false);
   assert.equal(openConnectorsTab(null), false);
+});
+
+test('isImportableMcp: only user servers when the official Connectors plugin exists', () => {
+  const { isImportableMcp } = evaluateBundle().__logic;
+  assert.equal(isImportableMcp({ source: 'user' }, true), true);
+  assert.equal(isImportableMcp({ source: 'profile' }, true), false, 'profile servers stay host-managed');
+  assert.equal(isImportableMcp({ source: 'user' }, false), false, 'no import without Connectors');
+  assert.equal(isImportableMcp({ source: 'user' }, undefined), false, 'no import when presence is unknown');
+  assert.equal(isImportableMcp({}, true), false, 'a server without a source is not importable');
+  assert.equal(isImportableMcp(undefined, true), false, 'missing server is not importable');
+  assert.equal(isImportableMcp(null, true), false, 'null server is not importable');
 });

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   SERVER_NAME_PATTERN,
   addSkillsToGroup,
+  connectorImportDraft,
   denyNamesForDisabled,
   enabledSkillNames,
   enabledSkillNamesFor,
@@ -237,6 +238,77 @@ test('mcpClientConfig: stdio and http config shapes', () => {
   assert.equal(http.transport, 'streamable-http');
   assert.equal(http.url, 'https://x');
   assert.deepEqual(http.headers, {});
+});
+
+test('connectorImportDraft: stdio maps env rows with secret, template, and empty semantics', () => {
+  const server = {
+    serverName: 'srv',
+    transport: 'stdio',
+    command: 'npx',
+    args: ['-y', 'pkg'],
+    env: {
+      API_KEY: 'sk-live-value',
+      TEMPLATE: '${credential:OTHER_SERVER_KEY}',
+      TEMPLATE_EMBEDDED: 'Bearer ${credential:OTHER_SERVER_KEY}',
+      EMPTY: '',
+    },
+    enabled: true,
+    addedByUser: true,
+  };
+  const draft = connectorImportDraft(server);
+  assert.deepEqual(draft, {
+    name: 'srv',
+    transport: 'stdio',
+    url: '',
+    headers: [],
+    command: 'npx',
+    args: ['-y', 'pkg'],
+    env: [
+      { key: 'API_KEY', value: 'sk-live-value', secret: true },
+      { key: 'TEMPLATE', value: '${credential:OTHER_SERVER_KEY}', secret: false },
+      { key: 'TEMPLATE_EMBEDDED', value: 'Bearer ${credential:OTHER_SERVER_KEY}', secret: false },
+      { key: 'EMPTY', value: '', secret: false },
+    ],
+    cwd: '',
+    auth: 'none',
+    token: '',
+    clientId: '',
+    scope: '',
+  });
+  assert.equal(draft.auth, 'none', 'the draft keeps anonymous auth');
+  assert.notEqual(draft.args, server.args, 'args are copied');
+});
+
+test('connectorImportDraft: stdio defaults missing args and env', () => {
+  const draft = connectorImportDraft({ serverName: 'bare', transport: 'stdio', command: 'node' });
+  assert.deepEqual(draft.args, []);
+  assert.deepEqual(draft.env, []);
+  assert.equal(draft.command, 'node');
+  assert.equal(draft.url, '');
+});
+
+test('connectorImportDraft: streamable-http maps the url and leaves stdio fields empty', () => {
+  const draft = connectorImportDraft({
+    serverName: 'remote',
+    transport: 'streamable-http',
+    url: 'https://example.test/mcp',
+    enabled: true,
+    addedByUser: true,
+  });
+  assert.deepEqual(draft, {
+    name: 'remote',
+    transport: 'streamable-http',
+    url: 'https://example.test/mcp',
+    headers: [],
+    command: '',
+    args: [],
+    env: [],
+    cwd: '',
+    auth: 'none',
+    token: '',
+    clientId: '',
+    scope: '',
+  });
 });
 
 test('snapshotState: fresh JSON copies, no shared references', () => {

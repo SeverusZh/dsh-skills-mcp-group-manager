@@ -21,7 +21,7 @@
 
 - **🎯 Skill Groups** — create / rename / delete groups, groups are collapsible; both the member and picker views are list + multi-select, supporting select-all / deselect-all after search filtering and batch add / remove.
 - **🧠 Injection Filtering** — the context injects only the Skills that appear in enabled groups (union, deduplicated, one at a time); ungrouped Skills are not injected by default; switching groups refreshes the catalog live.
-- **🔌 MCP Management** — enumerate all MCP servers (profile config + user-added) and toggle them independently; user-added MCPs are mounted dynamically and persisted, restored automatically on restart.
+- **🔌 MCP Management** — enumerate all MCP servers (profile config + user-added) and toggle them independently; user-added MCPs are mounted dynamically and persisted, restored automatically on restart. When the official Connectors plugin is present, the manager dialog can import user-added servers into the official connector configuration.
 - **💾 Persistence** — `~/.dsh/mcp-skill-manager/state.json` (atomic write); the next session reuses the previous group settings by default.
 - **🖥️ UI** — the header button opens an anchored popover with this session's group checkboxes, follow-global, global group management, and the Connectors entry; it is a non-modal `role="dialog"` that closes on Escape or an outside click and returns focus to the trigger. The new-session "Skills" entry reuses the same content under the "Session skills groups" title; its footer is closed by a 1px divider and carries a "Global group management" action at the bottom right. Selecting it closes the popover before `OPEN_PANEL_EVENT` opens the manager, and the close path does not return focus to the discarded trigger. Global management is a centered wide dialog (about 960×720, list on the left, details on the right, save / discard in the footer): opening loads the snapshot, edits stay local, save writes the diff through the existing RPC methods, discard reloads, and deletion asks inline. The `settings.section` (`skills-mcp`) keeps groups / MCP / connectors segments. The Connectors entry opens the Plugins page's Connectors tab directly.
 
@@ -54,7 +54,7 @@ On uninstall pnpm runs the package's `postuninstall` script (`scripts/cleanup.mj
 
 | File | Description |
 | --- | --- |
-| `lib/index.js` | Host half-plugin: state model, skill catalog filtering (shadow provider `skill-manager-filter`), MCP enumeration / restrict / dynamic mount (via the loader), 14 `manager_*` tools, RPC route `/plugins/dsh-mcp-skill-manager/rpc` |
+| `lib/index.js` | Host half-plugin: state model, skill catalog filtering (shadow provider `skill-manager-filter`), MCP enumeration / restrict / dynamic mount (via the loader), 15 `manager_*` tools, RPC route `/plugins/dsh-mcp-skill-manager/rpc` |
 | `lib/client.js` | Client half-plugin: centered manager dialog + native header popover + new-session preselection + settings page |
 | `lib/state.js` | Pure state logic (zero dependencies) |
 | `lib/store.js` | State storage (atomic write + serialized write chain + fault-tolerant read) |
@@ -63,7 +63,14 @@ On uninstall pnpm runs the package's `postuninstall` script (`scripts/cleanup.mj
 
 ## 🛠️ 工具 / Tools
 
-`manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`, `manager_skills_list`, `manager_session_get/set`, `manager_mcp_list/toggle/add/remove`.
+`manager_groups_list/create/delete/rename/set_enabled/add_skill/remove_skill`, `manager_skills_list`, `manager_session_get/set`, `manager_mcp_list/toggle/add/remove/import_to_connector`.
+
+## 🔌 Import to Connectors
+
+When the official Connectors plugin is present, the manager dialog's MCP tab shows "Import to Connectors" for user-added servers. The import unmounts the old dynamic mount first, then writes a profile patch row through the official `connectors` service; on success it removes the plugin entry, and on failure it restores the old mount and state. If a partial write leaves the official row, the plugin tries to remove it and names any leftover row in the error; the old mount is not restored then and the state is kept. A disabled server is written enabled and starts briefly before the import switches it off; a disabled server that cannot start is refused and keeps its original state. Command and arguments follow the official form rules that trim surrounding whitespace; non-empty plain environment values are stored in the credentials service and written as credential references, while existing `${credential:...}` templates stay literal. Profile-configured servers cannot be imported.
+
+- RPC: `manager.mcp.importToConnector` takes `{ serverName }`.
+- Tool: `manager_mcp_import_to_connector`.
 
 ## 🧩 Per-Session Overrides
 
@@ -79,8 +86,11 @@ RPC failures keep the legacy `error` string and add `code` plus optional `fields
 
 | Code | Meaning | Trigger |
 | --- | --- | --- |
-| `invalid-args` | Invalid call arguments or a state conflict | Missing, mistyped, or out-of-range group / MCP arguments, e.g. non-boolean `enabled`, invalid `serverName`, unknown `transport`; adding an already managed MCP server or removing a profile-configured one |
+| `invalid-args` | Invalid call arguments or a state conflict | Missing, mistyped, or out-of-range group / MCP arguments, e.g. non-boolean `enabled`, invalid `serverName`, unknown `transport`; adding an already managed MCP server, or removing or importing a profile-configured one |
 | `not-found` | The referenced entity does not exist | Unknown group id, unknown sessionId, or unknown MCP `serverName` |
+| `unavailable` | Official Connectors integration is unavailable | The official Connectors service is missing, or its configuration is unavailable in this profile |
+| `conflict` | The official connector configuration changed | The official server rows changed after the revision was read |
+| `refused` | Official Connectors refused the import | Name conflict, failed configuration validation, a row that cannot start, or a failed disable switch |
 | `forbidden-origin` | The request origin is not allowed | Cross-origin RPC, a `null` Origin, URL userinfo, or a Host mismatch |
 | `unknown-method` | Unknown RPC method | The requested RPC `method` is not registered, e.g. a typo or a removed method called by an older client |
 | `internal` | Unclassified internal error | Any non-`McpError` failure, such as state I/O or JSON body parsing |

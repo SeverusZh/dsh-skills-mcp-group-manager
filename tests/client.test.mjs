@@ -142,6 +142,11 @@ test('apply() wires locale, stylesheet, and all slot registrations', () => {
   assert.equal(localeRegs[0].dicts.en['session.follow'], 'Follow global groups');
   assert.equal(localeRegs[0].dicts.zh['menu.globalGroups'], '全局分组管理');
   assert.equal(localeRegs[0].dicts.en['menu.globalGroups'], 'Global group management');
+  assert.equal(localeRegs[0].dicts.zh['mcp.importConnector'], '导入官方连接器');
+  assert.equal(localeRegs[0].dicts.en['mcp.importConnector'], 'Import to Connectors');
+  assert.equal(localeRegs[0].dicts.zh['mcp.importConnectorTitle'], '导入到官方连接器配置');
+  assert.equal(localeRegs[0].dicts.en['mcp.importConnectorTitle'], 'Import into the official Connectors configuration');
+  assert.deepEqual(Object.keys(localeRegs[0].dicts.zh).sort(), Object.keys(localeRegs[0].dicts.en).sort(), 'zh and en dictionaries share the same key set');
 
   // stylesheet: one style tag, fiber-scoped disposer removes it
   assert.equal(styleTags.length, 1);
@@ -230,4 +235,21 @@ test('global manager is the centered dialog host and both session entries use th
   assert.match(code, /runPopoverAction\(dismiss, action\.onSelect, triggerRef\.current\)/, 'footer actions close the popover before opening the manager');
   assert.match(code, /h\('h2', \{ id: ids\.title, className: 'msm-session-dialog-title' \}, t\('menu\.sessionGroups'\)\)/, 'header and hero popovers share one title key');
   assert.ok(!code.includes('window.confirm'), 'no blocking confirm dialog remains');
+});
+
+test('manager dialog offers importing user MCP servers into official Connectors', () => {
+  assert.match(code, /rpc\('manager\.mcp\.importToConnector', \{ serverName: server\.serverName \}\)/, 'import RPC call');
+  assert.match(code, /isImportableMcp\(server, connectors\)/, 'row visibility uses the importability predicate');
+  assert.match(code, /className: 'msm-import-connector'/, 'import button class present');
+  assert.match(code, /title: t\('mcp\.importConnectorTitle'\)/, 'import button title key');
+  assert.match(code, /h\(McpPane, \{[^}]*\bconnectors\b[^}]*\bonImport: importServer\b/, 'ManagerDialog passes connectors and import handler to McpPane');
+  const mcpStart = code.indexOf('function McpPane(');
+  const mcpEnd = code.indexOf('\n    }\n', mcpStart);
+  assert.ok(mcpStart > 0 && mcpEnd > mcpStart, 'McpPane found');
+  const mcpSource = code.slice(mcpStart, mcpEnd);
+  assert.match(mcpSource, /function McpPane\(\{[^}]*\bconnectors\b[^}]*\bonImport\b/, 'McpPane accepts connectors and onImport props');
+  assert.match(mcpSource, /onClick: \(\) => onImport\(server\)/, 'import button calls onImport with the server');
+  const confirmIndex = mcpSource.indexOf('msm-inline-confirm');
+  const importIndex = mcpSource.indexOf('msm-import-connector');
+  assert.ok(confirmIndex > 0 && importIndex > confirmIndex, 'import button lives in the non-confirming row branch');
 });

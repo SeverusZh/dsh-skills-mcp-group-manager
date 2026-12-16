@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- MCP 导入官方连接器：管理窗口 MCP 页为官方连接器存在时的用户新增服务器提供“导入官方连接器”选项；先卸载旧动态挂载，再通过官方 `connectors` 服务写入 profile 补丁行，成功后移除插件条目，失败时恢复旧挂载与状态；部分写入残留无法清理时错误中指明残留官方行，旧挂载不恢复且 state 保留。禁用服务器导入时先以启用状态写入并短暂启动，随后立即切换为关闭。
+- 新增 RPC `manager.mcp.importToConnector` 与工具 `manager_mcp_import_to_connector`，仅支持用户新增的 MCP 服务器。
+- 错误码新增 `unavailable`、`conflict`、`refused`。
+
 ## 0.5.4 - 2026-12-03
 
 ### Added
