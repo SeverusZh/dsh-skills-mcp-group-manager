@@ -341,6 +341,85 @@ test('manager_skills_list unions every registered workspace with the live agent 
   );
 });
 
+test('manager_skills_list resolves v3 workspace directories through environments.mainDirectory', async () => {
+  const directories = new Map([
+    ['env-active', '/ws/active'],
+    ['env-idle', '/ws/idle'],
+  ]);
+  const { ctx, tools } = fakeCtx({
+    workspaceRegistry: {
+      list: () => [
+        { id: 'ws-active', defaultEnvironmentId: 'env-active' },
+        { id: 'ws-idle', defaultEnvironmentId: 'env-idle' },
+      ],
+      environments: {
+        mainDirectory(id) {
+          if (!directories.has(id)) throw new Error(`no environment has the id '${id}'`);
+          return directories.get(id);
+        },
+      },
+    },
+  });
+  const hostCalls = [];
+  ctx.skills.list = async (listOptions) => {
+    hostCalls.push(listOptions?.cwd);
+    if (listOptions?.cwd === '/ws/idle') return [skillEntry('idle-skill'), skillEntry('shared')];
+    return [];
+  };
+  const agentSkills = {
+    registerProvider() { return () => {}; },
+    async list({ scope, cwd }) {
+      assert.equal(scope, agent, 'live agent views keep their scope');
+      assert.equal(cwd, '/ws/active', 'live agent views keep the agent cwd');
+      return [skillEntry('active-skill'), skillEntry('shared')];
+    },
+  };
+  const agent = {
+    id: 'agent-1',
+    ctx: { get: (key) => (key === 'skills' ? agentSkills : undefined) },
+    session: { header: { cwd: '/ws/active' } },
+  };
+  ctx.agents.list = () => [agent];
+  apply(ctx, {});
+  const tool = tools.find((entry) => entry.name === 'manager_skills_list');
+  const out = await tool.execute({});
+  assert.deepEqual(out.skills.map((skill) => skill.name).sort(), ['active-skill', 'idle-skill', 'shared']);
+  assert.deepEqual(hostCalls, ['/ws/idle'], 'the active workspace is collected through the live agent only');
+});
+
+test('manager_skills_list skips a v3 workspace whose environment is missing and keeps the rest', async () => {
+  const { ctx, tools, warnings } = fakeCtx({
+    workspaceRegistry: {
+      list: () => [
+        { id: 'ws-missing', defaultEnvironmentId: 'env-missing' },
+        { id: 'ws-valid', defaultEnvironmentId: 'env-valid' },
+      ],
+      environments: {
+        mainDirectory(id) {
+          if (id === 'env-valid') return '/ws/valid';
+          const error = new Error(`no environment has the id '${id}'`);
+          error.code = 'ENVIRONMENT_UNKNOWN';
+          throw error;
+        },
+      },
+    },
+  });
+  const hostCalls = [];
+  ctx.skills.list = async (listOptions) => {
+    hostCalls.push(listOptions?.cwd);
+    return [skillEntry('valid-skill')];
+  };
+  apply(ctx, {});
+  const tool = tools.find((entry) => entry.name === 'manager_skills_list');
+  const out = await tool.execute({});
+  assert.deepEqual(out.skills.map((skill) => skill.name), ['valid-skill']);
+  assert.deepEqual(hostCalls, ['/ws/valid']);
+  assert.ok(
+    warnings.some((message) => String(message).includes('ws-missing') && String(message).includes('env-missing')),
+    'the workspace with the missing environment is reported and skipped',
+  );
+});
+
 test('manager_skills_list skips an unreadable workspace and keeps the rest', async () => {
   const { ctx, tools, warnings } = fakeCtx({
     workspaceRegistry: { list: () => [{ path: '/ws/bad' }, { path: '/ws/good' }] },
@@ -828,7 +907,7 @@ test('RPC route rejects cross-origin requests with forbidden-origin', async () =
 
   // A browser cross-site POST names the attacker in Origin and is refused
   // before the method table runs.
-  let res = await callRpc(routes, 'manager.state.get', {}, { headers: { origin: 'https://evil.example' } });
+  const res = await callRpc(routes, 'manager.state.get', {}, { headers: { origin: 'https://evil.example' } });
   assert.equal(res.status, 403);
   assert.equal(res.ok, false);
   assert.equal(res.code, 'forbidden-origin');

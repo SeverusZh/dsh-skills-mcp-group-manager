@@ -8,7 +8,7 @@ Thank you for your interest in contributing to this project!
 
 ## Before you start
 
-- **Environment**: Node.js **>= 18**
+- **Environment**: Node.js **>= 18** for the plugin itself; running DSH 0.4.0-alpha.1 host probes and real loading requires a host-supported Node `^24.22.3 || >=26.13.1` (26.13.1 recommended)
 - **Package manager**: **npm** (the repo ships a `package-lock.json`) — do not mix in another package manager (it changes dependency resolution and the lockfile).
 - **Clone and install**:
 
@@ -65,12 +65,12 @@ operator they may grant an exact-version exemption with `dsh plugin allow-versio
 
 ### How to write the range
 
-Use an **open-ended `>=<lowest verified version>`** (currently `>=0.1.7-rc.1`)
+Use an **open-ended `>=<lowest verified version>`** (currently `>=0.2.3-alpha.3`)
 rather than `^0.x`:
 
-- `^0.1.7-rc.1` only covers `0.1.x` in semver, so every host minor bump (e.g.
-  0.2.0) re-opens the gate;
-- `>=0.1.7-rc.1` covers later versions **provided they were actually verified**,
+- `^0.2.3-alpha.3` only covers `0.2.x` in semver, so every host minor bump (e.g.
+  0.3.0, 0.4.0) re-opens the gate;
+- `>=0.2.3-alpha.3` covers later versions **provided they were actually verified**,
   so the range does not need editing on every host release.
 
 Widening this range is a **public commitment** and must be backed by real testing.

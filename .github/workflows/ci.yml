@@ -21,7 +21,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22, 26]
+        include:
+          - node-version: 24.22.3
+            dsh-version: 0.4.0-alpha.1
+          - node-version: 26.13.1
+            dsh-version: 0.4.0-alpha.1
+          - node-version: 26.13.1
+            dsh-version: 0.3.0-rc.4
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,7 +37,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install DSH CLI
-        run: npm install -g @deepseek-ai/dsh@0.2.3-alpha.3
+        run: npm install -g @deepseek-ai/dsh@${{ matrix.dsh-version }}
+      - name: Verify DSH CLI version
+        run: |
+          INSTALLED=$(node -p "require('$(npm prefix -g)/lib/node_modules/@deepseek-ai/dsh/package.json').version")
+          test "$INSTALLED" = "${{ matrix.dsh-version }}"
       - name: Resolve DSH package root
         run: echo "DSH_PKG_ROOT=$(npm prefix -g)/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai" >> "$GITHUB_ENV"
       - name: Test

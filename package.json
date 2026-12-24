@@ -1,6 +1,6 @@
 {
   "name": "dsh-skills-mcp-group-manager",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "DeepSeek Harness Skills & MCPs Group Manager: group skills, filter the model skill catalog, toggle MCP servers, centered manager dialog",
   "type": "module",
   "main": "lib/index.js",
@@ -60,7 +60,9 @@
     },
     "compatibility": {
       "dshReleases": {
-        "0.2.3-alpha.3": "compatible"
+        "0.2.3-alpha.3": "compatible",
+        "0.3.0-rc.4": "compatible",
+        "0.4.0-alpha.1": "compatible"
       },
       "node": ">=18"
     }

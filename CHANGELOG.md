@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.5.6 - 2026-12-24
+
+### Fixed
+
+- 适配 DSH 0.4.0-alpha.1 的 v3 工作区注册表：`manager_skills_list` 通过 `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` 解析工作区目录，活跃工作区仍按实时 agent 去重；保留旧版 `Workspace.path` 回退，缺失环境只跳过并记录警告，不影响其余工作区。
+- 兼容性声明补充 0.3.0-rc.4 回归与 0.4.0-alpha.1 实测记录；明确 0.4.0 正式版尚未发布。
+- 测试与 CI 覆盖 DSH 0.4.0-alpha.1 与 0.3.0-rc.4，宿主 Node 使用 26.13.1（CI 同时覆盖 24.22.3）；tag 发布流程使用 Node 26.13.1 并运行真实宿主探针。
+- README 卸载说明注明 pnpm 11 等默认不执行依赖卸载脚本的环境需手动清理状态目录。
+
 ## 0.5.5 - 2026-12-16
 
 ### Added

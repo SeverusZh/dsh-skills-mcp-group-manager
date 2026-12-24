@@ -48,7 +48,7 @@ Uninstalling removes the data together with the plugin.
 dsh plugin --profile web remove dsh-skills-mcp-group-manager
 ```
 
-On uninstall pnpm runs the package's `postuninstall` script (`scripts/cleanup.mjs`), which deletes the entire state directory `~/.dsh/mcp-skill-manager/` (including `state.json`), so groups and MCP configuration are removed together with the plugin. Manual removal also works: `rm -rf ~/.dsh/mcp-skill-manager`.
+When the package manager runs the package's `postuninstall` script (`scripts/cleanup.mjs`), it deletes the entire state directory `~/.dsh/mcp-skill-manager/` (including `state.json`), so groups and MCP configuration are removed together with the plugin. Package managers such as pnpm 11 in their default dependency-script policy do not run a dependency's uninstall scripts on `dsh plugin remove`; the plugin itself is removed but the state directory remains, so remove it manually: `rm -rf ~/.dsh/mcp-skill-manager`.
 
 ## 🧱 组成 / Structure
 
@@ -101,22 +101,17 @@ The RPC origin guard accepts same-authority requests: requests without an Origin
 
 ## 🧩 兼容性 / Compatibility
 
-Since DSH 0.2.1 the compatibility gate prefers `engines.dsh`. This plugin declares **`engines.dsh: ">=0.1.7-rc.1"`** (no upper bound), keeps the dsh peers at `>=0.1.7-rc.1`, and has been checked on:
+Since DSH 0.2.1 the compatibility gate prefers `engines.dsh`. This plugin declares **`engines.dsh: ">=0.2.3-alpha.3"`** (no upper bound), keeps the dsh-mcp-client / dsh-tools peers at `>=0.2.3-alpha.3`, and has been checked on:
 
 | DSH version | Status |
 | --- | --- |
-| 0.1.5-rc.1 | ✅ Tested |
-| 0.1.5-rc.2 | ✅ Tested |
-| 0.1.6-alpha.2 | ✅ Tested |
-| 0.1.7-rc.1 | ✅ Tested |
-| 0.1.7-rc.2 | ✅ Tested |
-| 0.2.0-rc.1 | ✅ Tested |
-| 0.2.1-rc.1 | ✅ Gate + 52 tests |
-| 0.2.1-rc.2 | ✅ Real-Cordis probes 52/52 |
+| 0.2.3-alpha.3 | ✅ Verified (historical: 101 tests / real registry probes) |
+| 0.3.0-rc.4 | ✅ Regression: full tests, real registry probes, isolated install/load/uninstall |
+| 0.4.0-alpha.1 | ✅ Adaptation: full tests, real v3 workspace registry and dsh-tools probes, isolated install/load/uninstall |
 
-> Only versions that were **actually run** are listed; untested versions are omitted.
+> Only versions that were **actually run** are listed; untested versions are omitted. DSH 0.4.0-alpha.1 is an upstream alpha prerelease: the row records that prerelease only. Formal 0.4.0 has not been released and was not tested. DSH 0.4.0-alpha.1 hosts require Node `^24.22.3 || >=26.13.1`; the plugin itself still declares Node `>=18`, while CI and release run on host-supported Node 26.13.1 (CI also covers 24.22.3).
 
-v0.3.9 targets DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passes; on 0.1.7-rc.2 the `manager.state.get` RPC returns as measured; on 0.2.0-rc.1 it passes the new compatibility gate and loads normally; 0.2.1-rc.1 passes the gate and 0.2.1-rc.2 passes the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**. The current suite runs 101 tests, all passing.
+v0.5.6 adapts to the DSH 0.4.0-alpha.1 v3 workspace registry: `manager_skills_list` resolves workspace directories through `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`, keeps the legacy `Workspace.path` fallback, and skips a workspace with a missing environment with a warning. Since v0.4.1 `engines.dsh` is **>=0.2.3-alpha.3** (tool registry API migration); v0.3.9 targeted DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passed; on 0.1.7-rc.2 the `manager.state.get` RPC returned as measured; on 0.2.0-rc.1 it passed the compatibility gate and loaded normally; 0.2.1-rc.1 passed the gate and 0.2.1-rc.2 passed the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**.
 
 ## 📄 许可证 / License
 
