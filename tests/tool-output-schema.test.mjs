@@ -96,6 +96,7 @@ test('mutation tools echo the affected entity and match their output schemas', a
     };
     const { ctx, tools, mounted } = fakeCtx({ connectors });
     apply(ctx, {});
+    const mountedFor = (serverName) => [...mounted.keys()].filter((id) => id.startsWith(`msm-mcp-${serverName}-`));
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     const run = async (name, args) => {
       const tool = byName.get(name);
@@ -127,19 +128,19 @@ test('mutation tools echo the affected entity and match their output schemas', a
       transport: 'streamable-http',
       url: 'http://127.0.0.1:1/rpc',
     });
-    assert.ok(mounted.has('msm-mcp-demo'), 'add mounts the server');
+    assert.equal(mountedFor('demo').length, 1, 'add mounts the server');
     assert.deepEqual(
       await run('manager_mcp_toggle', { serverName: 'demo', enabled: false }),
       { serverName: 'demo', enabled: false },
     );
-    assert.ok(!mounted.has('msm-mcp-demo'), 'disable unmounts the server');
+    assert.equal(mountedFor('demo').length, 0, 'disable unmounts the server');
     assert.deepEqual(
       await run('manager_mcp_toggle', { serverName: 'demo', enabled: true }),
       { serverName: 'demo', enabled: true },
     );
-    assert.ok(mounted.has('msm-mcp-demo'), 'enable remounts the server');
+    assert.equal(mountedFor('demo').length, 1, 'enable remounts the server');
     assert.deepEqual(await run('manager_mcp_remove', { serverName: 'demo' }), { serverName: 'demo' });
-    assert.ok(!mounted.has('msm-mcp-demo'), 'remove unmounts the server');
+    assert.equal(mountedFor('demo').length, 0, 'remove unmounts the server');
 
     await run('manager_mcp_add', {
       serverName: 'official',
@@ -148,12 +149,12 @@ test('mutation tools echo the affected entity and match their output schemas', a
       args: ['server.js'],
       env: { TOKEN: 'secret-value' },
     });
-    assert.ok(mounted.has('msm-mcp-official'), 'the server is mounted before import');
+    assert.equal(mountedFor('official').length, 1, 'the server is mounted before import');
     assert.deepEqual(
       await run('manager_mcp_import_to_connector', { serverName: 'official' }),
       { serverName: 'official' },
     );
-    assert.ok(!mounted.has('msm-mcp-official'), 'import unmounts the old dynamic mount');
+    assert.equal(mountedFor('official').length, 0, 'import unmounts the old dynamic mount');
     assert.equal(saved.length, 1, 'the official saveServer receives one draft');
     assert.equal(saved[0].revision, 'rev-1', 'the save names the watched revision');
     assert.equal(saved[0].draft.name, 'official');

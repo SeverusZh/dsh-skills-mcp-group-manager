@@ -12,8 +12,8 @@
  * NOT see agent-plane skills) and the fixed behavior (manager_skills_list
  * merges each live agent's view, so user-dsh skills appear).
  *
- * Requires the dsh packages; the test is skipped when they are not
- * installed (e.g. plain `npm test` on CI without a dsh deployment).
+ * Requires the DSH packages at DSH_PKG_ROOT; missing packages or import errors
+ * fail the probe instead of silently skipping it.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,17 +27,12 @@ import { apply as applyManager } from '../lib/index.js';
 /** Root of the dsh scoped packages; override with DSH_PKG_ROOT for other installs. */
 const DSH_PKG_ROOT = process.env.DSH_PKG_ROOT ?? (existsSync('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai') ? '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai' : '/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai');
 
-let dsh;
-try {
-  dsh = {
-    cordis: await import(pathToFileURL(join(DSH_PKG_ROOT, 'cordis/lib/index.js'))),
-    skill: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill/lib/index.js'))),
-    skillFilesystem: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill-filesystem/lib/index.js'))),
-    scope: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-scope/lib/index.js'))),
-  };
-} catch {
-  dsh = undefined;
-}
+const dsh = {
+  cordis: await import(pathToFileURL(join(DSH_PKG_ROOT, 'cordis/lib/index.js'))),
+  skill: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill/lib/index.js'))),
+  skillFilesystem: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill-filesystem/lib/index.js'))),
+  scope: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-scope/lib/index.js'))),
+};
 
 const skillFile = (name, description) => [
   '---',
@@ -74,7 +69,7 @@ function isolateHome(home) {
   };
 }
 
-test('probe: manager_skills_list merges agent-plane (user-dsh) skills on a real cordis context', { skip: dsh === undefined && 'dsh packages not installed' }, async () => {
+test('probe: manager_skills_list merges agent-plane (user-dsh) skills on a real cordis context', async () => {
   const home = await mkdtemp(join(tmpdir(), 'msm-probe-'));
   const restoreEnv = isolateHome(home);
   const userSkills = join(home, 'dsh-home', 'skills');
@@ -142,7 +137,7 @@ test('probe: manager_skills_list merges agent-plane (user-dsh) skills on a real 
   }
 });
 
-test('probe: idle workspace reads preset-scoped project skills without a live agent', { skip: dsh === undefined && 'dsh packages not installed' }, async () => {
+test('probe: idle workspace reads preset-scoped project skills without a live agent', async () => {
   const home = await mkdtemp(join(tmpdir(), 'msm-probe-preset-'));
   const restoreEnv = isolateHome(home);
   const idleDir = join(home, 'workspace-idle');

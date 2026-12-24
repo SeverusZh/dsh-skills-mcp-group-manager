@@ -14,7 +14,7 @@
  */
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply } from '../lib/index.js';
@@ -94,6 +94,19 @@ function fakeCtx(options = {}) {
     plugin() { throw new Error('ctx.plugin should not be called in this test'); },
   };
   return { ctx, tools, toolDisposers, effects, listeners, providers, warnings, routes, loaderCalls };
+}
+
+/** Strip the per-attempt suffix so tests can assert create/remove ordering across mount ids. */
+const normalizeMcpText = (value) => String(value).replace(/(msm-mcp-[A-Za-z0-9_-]+)-\d+/g, '$1');
+const normalizeMcpIds = (ids) => ids.map(normalizeMcpText);
+const normalizeMcpEvents = (events) => events.map(normalizeMcpText);
+
+async function waitUntil(predicate, label) {
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error(`timed out waiting for ${label}`);
 }
 
 /** Minimal skill summary as returned by the agent/host catalog views. */
@@ -1130,7 +1143,7 @@ test('plugin unload removes two mounted MCP entries with a synchronous void load
   const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
   const disposer = cleanup.callback();
   await disposer();
-  assert.deepEqual(removed.sort(), ['msm-mcp-alpha', 'msm-mcp-beta'], 'unload removes every mounted entry when loader.remove returns undefined');
+  assert.deepEqual(normalizeMcpIds(removed).sort(), ['msm-mcp-alpha', 'msm-mcp-beta'], 'unload removes every mounted entry when loader.remove returns undefined');
   assert.equal(toolDisposers.length, tools.length, 'all tool registrations are disposed on unload');
   assert.equal(loaderCalls.filter((call) => call.op === 'remove').length, 2);
 
@@ -1142,13 +1155,12 @@ test('plugin unload removes two mounted MCP entries with a synchronous void load
   assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', true], ['beta', true]], 'hot reload remounts the persisted user servers');
 });
 
-test('plugin unload continues past a synchronous remove throw and keeps the failed entry retryable', async () => {
-  let failFirst = true;
+test('plugin unload attempts every mounted entry after a synchronous remove throw and reports the failure', async () => {
   const removed = [];
   const options = {
     removeImpl(id) {
       removed.push(id);
-      if (failFirst && id === 'msm-mcp-alpha') throw new Error('loader busy');
+      if (normalizeMcpText(id) === 'msm-mcp-alpha') throw new Error('loader busy');
     },
   };
   const { ctx, tools, effects, warnings } = fakeCtx(options);
@@ -1159,16 +1171,124 @@ test('plugin unload continues past a synchronous remove throw and keeps the fail
   const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
   const disposer = cleanup.callback();
   await disposer();
-  assert.deepEqual(removed, ['msm-mcp-alpha', 'msm-mcp-beta'], 'a failing remove does not stop the remaining removals');
-  assert.ok(warnings.some((message) => String(message).includes('unload of "alpha" failed')));
-  let listed = await byName.get('manager_mcp_list').execute({});
-  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', true], ['beta', false]], 'the live failed mount stays visible');
+  assert.deepEqual(normalizeMcpIds(removed), ['msm-mcp-alpha', 'msm-mcp-beta'], 'a failing remove does not stop the remaining removals');
+  assert.ok(warnings.some((message) => String(message).includes('unload of "alpha" failed') && /msm-mcp-alpha-\d+/.test(String(message))));
+  const listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', true], ['beta', false]], 'the live failed mount is reported rather than hidden');
+});
 
-  failFirst = false;
-  await disposer();
-  assert.deepEqual(removed, ['msm-mcp-alpha', 'msm-mcp-beta', 'msm-mcp-alpha'], 'a second cleanup retry removes only the retained entry');
+test('already-missing loader entries count as removed for idempotent RPC retries', async () => {
+  const options = {
+    removeImpl(id) { throw new Error(`cannot resolve entry ${id}`); },
+  };
+  const { ctx, tools } = fakeCtx(options);
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_add').execute({ serverName: 'gone', transport: 'stdio', command: 'cmd' });
+  await byName.get('manager_mcp_toggle').execute({ serverName: 'gone', enabled: false });
+  let listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.enabled, server.live]), [['gone', false, false]]);
+  await byName.get('manager_mcp_toggle').execute({ serverName: 'gone', enabled: true });
+  await byName.get('manager_mcp_remove').execute({ serverName: 'gone' });
   listed = await byName.get('manager_mcp_list').execute({});
-  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', false], ['beta', false]]);
+  assert.deepEqual(listed.servers, [], 'a retry removes stale state even when the loader entry is already gone');
+});
+
+test('startup reconciliation does not mount B removed while A mount is pending', async () => {
+  await mkdir(join(stateHome, 'mcp-skill-manager'), { recursive: true });
+  const statePath = join(stateHome, 'mcp-skill-manager', 'state.json');
+  const initial = {
+    groups: [],
+    sessions: {},
+    mcp: [
+      { serverName: 'a', transport: 'stdio', command: 'cmd-a', enabled: true, addedByUser: true },
+      { serverName: 'b', transport: 'stdio', command: 'cmd-b', enabled: true, addedByUser: true },
+    ],
+  };
+  await writeFile(statePath, JSON.stringify(initial), 'utf8');
+  let releaseA;
+  let markA;
+  const aStarted = new Promise((resolve) => { markA = resolve; });
+  const aGate = new Promise((resolve) => { releaseA = resolve; });
+  const options = {
+    createImpl(entry) {
+      if (normalizeMcpText(entry.id) === 'msm-mcp-a') { markA(); return aGate; }
+    },
+  };
+  const { ctx, tools, effects, loaderCalls } = fakeCtx(options);
+  apply(ctx, {});
+  await aStarted;
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_remove').execute({ serverName: 'b' });
+  assert.ok(
+    !loaderCalls.some((call) => call.op === 'create' && normalizeMcpText(call.id) === 'msm-mcp-b'),
+    'B is deleted before it starts; removal resolves while A create is blocked',
+  );
+  releaseA();
+  await waitUntil(async () => {
+    const listed = await byName.get('manager_mcp_list').execute({});
+    return listed.servers.some((server) => server.serverName === 'a' && server.live);
+  }, 'A startup mount');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!loaderCalls.some((call) => call.op === 'create' && normalizeMcpText(call.id) === 'msm-mcp-b'));
+  let listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['a', true]]);
+  const persisted = JSON.parse(await readFile(statePath, 'utf8'));
+  assert.deepEqual(persisted.mcp.map((server) => server.serverName), ['a']);
+  await effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup').callback()();
+
+  const restarted = fakeCtx();
+  apply(restarted.ctx, {});
+  await waitUntil(async () => {
+    const restartedListed = await restarted.tools.find((tool) => tool.name === 'manager_mcp_list').execute({});
+    return restartedListed.servers.some((server) => server.serverName === 'a' && server.live);
+  }, 'restart A mount');
+  listed = await restarted.tools.find((tool) => tool.name === 'manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['a', true]], 'restart has no ghost B');
+});
+
+test('startup reconciliation does not mount B disabled while A mount is pending', async () => {
+  await mkdir(join(stateHome, 'mcp-skill-manager'), { recursive: true });
+  const statePath = join(stateHome, 'mcp-skill-manager', 'state.json');
+  const initial = {
+    groups: [],
+    sessions: {},
+    mcp: [
+      { serverName: 'a', transport: 'stdio', command: 'cmd-a', enabled: true, addedByUser: true },
+      { serverName: 'b', transport: 'stdio', command: 'cmd-b', enabled: true, addedByUser: true },
+    ],
+  };
+  await writeFile(statePath, JSON.stringify(initial), 'utf8');
+  let releaseA;
+  let markA;
+  const aStarted = new Promise((resolve) => { markA = resolve; });
+  const aGate = new Promise((resolve) => { releaseA = resolve; });
+  const options = {
+    createImpl(entry) {
+      if (normalizeMcpText(entry.id) === 'msm-mcp-a') { markA(); return aGate; }
+    },
+  };
+  const { ctx, tools, effects, loaderCalls } = fakeCtx(options);
+  apply(ctx, {});
+  await aStarted;
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_toggle').execute({ serverName: 'b', enabled: false });
+  assert.ok(
+    !loaderCalls.some((call) => call.op === 'create' && normalizeMcpText(call.id) === 'msm-mcp-b'),
+    'B is disabled before it starts; toggle resolves while A create is blocked',
+  );
+  releaseA();
+  await waitUntil(async () => {
+    const listed = await byName.get('manager_mcp_list').execute({});
+    return listed.servers.some((server) => server.serverName === 'a' && server.live);
+  }, 'A startup mount');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!loaderCalls.some((call) => call.op === 'create' && normalizeMcpText(call.id) === 'msm-mcp-b'));
+  const listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.enabled, server.live]), [['a', true, true], ['b', false, false]]);
+  const persisted = JSON.parse(await readFile(statePath, 'utf8'));
+  assert.deepEqual(persisted.mcp.map((server) => [server.serverName, server.enabled]), [['a', true], ['b', false]]);
+  await effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup').callback()();
 });
 
 test('plugin unload handles asynchronous remove rejections and retains the live mount', async () => {
@@ -1176,7 +1296,7 @@ test('plugin unload handles asynchronous remove rejections and retains the live 
   const options = {
     removeImpl(id) {
       removed.push(id);
-      return id === 'msm-mcp-alpha' ? Promise.reject(new Error('loader rejected')) : Promise.resolve();
+      return normalizeMcpText(id) === 'msm-mcp-alpha' ? Promise.reject(new Error('loader rejected')) : Promise.resolve();
     },
   };
   const { ctx, tools, effects, warnings } = fakeCtx(options);
@@ -1187,7 +1307,7 @@ test('plugin unload handles asynchronous remove rejections and retains the live 
   const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
   const disposer = cleanup.callback();
   await disposer();
-  assert.deepEqual(removed, ['msm-mcp-alpha', 'msm-mcp-beta']);
+  assert.deepEqual(normalizeMcpIds(removed), ['msm-mcp-alpha', 'msm-mcp-beta']);
   assert.ok(warnings.some((message) => String(message).includes('unload of "alpha" failed')));
   const listed = await byName.get('manager_mcp_list').execute({});
   assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', true], ['beta', false]]);
@@ -1214,7 +1334,7 @@ test('unload during an in-flight mount removes the late-created entry without hi
   resolveCreate();
   await addPromise;
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(events, ['loader:create:msm-mcp-late', 'loader:remove:msm-mcp-late', 'removed:msm-mcp-late']);
+  assert.deepEqual(normalizeMcpEvents(events), ['loader:create:msm-mcp-late', 'loader:remove:msm-mcp-late', 'removed:msm-mcp-late']);
   assert.equal(warnings.length, 0);
   const listed = await byName.get('manager_mcp_list').execute({});
   assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['late', false]], 'the persisted server entry is kept while the late mount is removed');
@@ -1322,7 +1442,7 @@ test('manager_mcp_import_to_connector imports a stdio server with env through th
       TEMPLATE: '${credential:SHARED_KEY}',
     },
   });
-  assert.deepEqual(loaderCalls.map((call) => [call.op, call.id]), [['create', 'msm-mcp-demo']]);
+  assert.deepEqual(loaderCalls.map((call) => [call.op, normalizeMcpText(call.id)]), [['create', 'msm-mcp-demo']]);
 
   const tool = byName.get('manager_mcp_import_to_connector');
   assert.ok(tool, 'import tool registered');
@@ -1359,7 +1479,7 @@ test('manager_mcp_import_to_connector imports a stdio server with env through th
   assert.equal(calls.watch.length, 1);
   assert.equal(calls.watch[0].signal.aborted, true, 'the watch signal is aborted after the first list');
   assert.deepEqual(
-    events,
+    normalizeMcpEvents(events),
     ['loader:create:msm-mcp-demo', 'loader:remove:msm-mcp-demo', 'saveServer'],
     'the old dynamic mount is unmounted before the official save',
   );
@@ -1459,7 +1579,7 @@ test('a refused save restores the old dynamic mount and keeps plugin state', asy
       return true;
     },
   );
-  assert.deepEqual(events, [
+  assert.deepEqual(normalizeMcpEvents(events), [
     'loader:create:msm-mcp-flaky',
     'loader:remove:msm-mcp-flaky',
     'saveServer',
@@ -1678,7 +1798,7 @@ test('a failed disable step rolls back the official row and keeps plugin state',
   assert.equal(calls.watch.length, 3, 'initial list, fresh revision for disable, latest revision for rollback');
   assert.deepEqual(calls.setEnabled, [{ id: 'mcp-server-paused', enabled: false, revision: 'rev-2' }]);
   assert.deepEqual(calls.remove, [{ id: 'mcp-server-paused', revision: 'rev-3' }]);
-  assert.deepEqual(events, ['loader:create:msm-mcp-paused', 'loader:remove:msm-mcp-paused', 'saveServer']);
+  assert.deepEqual(normalizeMcpEvents(events), ['loader:create:msm-mcp-paused', 'loader:remove:msm-mcp-paused', 'saveServer']);
   assert.deepEqual(loaderCalls.map((call) => call.op), ['create', 'remove'], 'the disabled server is not remounted');
   const listed = await byName.get('manager_mcp_list').execute({});
   assert.deepEqual(listed.servers.map((server) => server.serverName), ['paused']);
@@ -1807,7 +1927,7 @@ test('a failed save cleans up a partially written official row before restoring 
   );
   assert.deepEqual(calls.remove, [{ id: 'mcp-server-partial', revision: 'rev-2' }]);
   assert.deepEqual(loaderCalls.map((call) => call.op), ['create', 'remove', 'create'], 'the old mount is restored after cleanup');
-  assert.deepEqual(events, [
+  assert.deepEqual(normalizeMcpEvents(events), [
     'loader:create:msm-mcp-partial',
     'loader:remove:msm-mcp-partial',
     'saveServer',

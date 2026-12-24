@@ -7,7 +7,8 @@
  * (ctx.get('workspaceRegistry')), not a required injection. A required entry
  * would leave the fiber pending with no error and no tools registered.
  *
- * Requires the dsh packages; the test is skipped when they are not installed.
+ * Requires the DSH packages at DSH_PKG_ROOT; missing packages or import errors
+ * fail the probe instead of silently skipping it.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,15 +22,10 @@ import * as manager from '../lib/index.js';
 /** Root of the dsh scoped packages; override with DSH_PKG_ROOT for other installs. */
 const DSH_PKG_ROOT = process.env.DSH_PKG_ROOT ?? (existsSync('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai') ? '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai' : '/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai');
 
-let dsh;
-try {
-  dsh = {
-    cordis: await import(pathToFileURL(join(DSH_PKG_ROOT, 'cordis/lib/index.js'))),
-    skill: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill/lib/index.js'))),
-  };
-} catch {
-  dsh = undefined;
-}
+const dsh = {
+  cordis: await import(pathToFileURL(join(DSH_PKG_ROOT, 'cordis/lib/index.js'))),
+  skill: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill/lib/index.js'))),
+};
 
 const MANAGER_TOOL_NAMES = [
   'manager_groups_list',
@@ -49,7 +45,7 @@ const MANAGER_TOOL_NAMES = [
   'manager_mcp_import_to_connector',
 ];
 
-test('probe: plugin loads on a real cordis context without workspaceRegistry', { skip: dsh === undefined && 'dsh packages not installed' }, async () => {
+test('probe: plugin loads on a real cordis context without workspaceRegistry', async () => {
   const home = await mkdtemp(join(tmpdir(), 'msm-probe-load-'));
   const previousHome = process.env.DSH_HOME;
   process.env.DSH_HOME = home;

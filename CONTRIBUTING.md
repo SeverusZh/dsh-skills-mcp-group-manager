@@ -39,6 +39,7 @@
 host 半与 client 半的逻辑改动都应附带测试。
 
 - 提交 PR 前请**本地跑通全部命令**，并在描述里贴真实输出。
+- **真实宿主探针前置**：需要宿主支持的 Node（DSH 0.4.0-alpha.1 为 `^24.22.3 || >=26.13.1`，推荐 26.13.1）并已安装目标 DSH；探针默认读取 `/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai`，其他安装用 `DSH_PKG_ROOT=/path/to/@deepseek-ai` 指向该安装的 scoped 包目录（含 `cordis`、`dsh-skill`、`dsh-tools` 等）。指定宿主的依赖缺失或导入失败会直接失败；只有带有明确版本依据的探针（如旧版 workspace registry）才允许跳过。
 
 ## 注意事项
 

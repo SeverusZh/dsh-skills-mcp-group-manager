@@ -39,6 +39,7 @@ Thank you for your interest in contributing to this project!
 Logic changes in either the host half or the client half should ship with tests.
 
 - Run everything locally before opening a PR, and paste the real output in the description.
+- **Real-host probe prerequisite**: use a host-supported Node version (DSH 0.4.0-alpha.1 requires `^24.22.3 || >=26.13.1`; 26.13.1 recommended) and install the target DSH. Probes default to `/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai`; point `DSH_PKG_ROOT=/path/to/@deepseek-ai` at another installation's scoped package directory (containing `cordis`, `dsh-skill`, `dsh-tools`, and the other probed packages). Missing dependencies or import errors for the specified host fail the probe; only probes with an explicit version condition (such as the legacy workspace registry) may skip.
 
 ## Notes for this repo
 
