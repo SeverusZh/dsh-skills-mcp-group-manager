@@ -49,6 +49,8 @@ function fakeCtx(options = {}) {
   const warnings = [];
   const routes = [];
   const loaderCalls = [];
+  const dynamicEntries = new Map();
+  const readyFiber = () => ({ state: 2, async await() {} });
   const ctx = {
     logger: { warn(message) { warnings.push(message); }, error() {}, info() {} },
     tools: {
@@ -66,16 +68,26 @@ function fakeCtx(options = {}) {
     },
     agents: { list() { return []; } },
     loader: {
-      entries() { return options.loaderEntries ?? []; },
+      entries() { return [...dynamicEntries.values(), ...(options.loaderEntries ?? [])]; },
       async create(entry) {
         loaderCalls.push({ op: 'create', id: entry.id, entry });
         options.events?.push(`loader:create:${entry.id}`);
-        if (options.createImpl) return await options.createImpl(entry);
+        if (options.createImpl) await options.createImpl(entry);
+        dynamicEntries.set(entry.id, { options: entry, fiber: readyFiber(), disabled: false });
       },
       remove(id) {
         loaderCalls.push({ op: 'remove', id });
         options.events?.push(`loader:remove:${id}`);
-        if (options.removeImpl) return options.removeImpl(id);
+        if (options.removeImpl) {
+          const outcome = options.removeImpl(id);
+          if (outcome !== undefined && outcome !== null && typeof outcome.then === 'function') {
+            return outcome.then(() => { dynamicEntries.delete(id); });
+          }
+          dynamicEntries.delete(id);
+          return outcome;
+        }
+        if (!dynamicEntries.has(id)) throw new Error(`cannot resolve entry ${id}`);
+        dynamicEntries.delete(id);
       },
     },
     on(name, listener) { listeners.push({ name, listener }); return () => {}; },

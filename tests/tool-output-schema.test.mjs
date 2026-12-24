@@ -21,6 +21,7 @@ import { apply } from '../lib/index.js';
 function fakeCtx(options = {}) {
   const tools = [];
   const mounted = new Map();
+  const entries = new Map();
   const ctx = {
     logger: { warn() {}, error() {}, info() {} },
     tools: {
@@ -38,9 +39,16 @@ function fakeCtx(options = {}) {
     },
     agents: { list() { return []; } },
     loader: {
-      entries() { return []; },
-      async create({ id }) { mounted.set(id, true); },
-      async remove(id) { mounted.delete(id); },
+      entries() { return [...entries.values()]; },
+      async create(entry) {
+        mounted.set(entry.id, true);
+        entries.set(entry.id, { options: entry, fiber: { state: 2, async await() {} }, disabled: false });
+      },
+      remove(id) {
+        mounted.delete(id);
+        if (!entries.has(id)) throw new Error(`cannot resolve entry ${id}`);
+        entries.delete(id);
+      },
     },
     on() { return () => {}; },
     effect() { return () => {}; },

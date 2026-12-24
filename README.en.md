@@ -52,10 +52,12 @@ The plugin state lives in `mcp-skill-manager/` under the actual `DSH_HOME` (or `
 
 | File | Description |
 | --- | --- |
-| `lib/index.js` | Host half-plugin: state model, skill catalog filtering (shadow provider `skill-manager-filter`), MCP enumeration / restrict / dynamic mount (via the loader), 15 `manager_*` tools, RPC route `/plugins/dsh-mcp-skill-manager/rpc` |
+| `lib/index.js` | Host half-plugin: state model, skill catalog filtering (shadow provider `skill-manager-filter`), MCP enumeration / restrict / dynamic mount (via the loader), 15 `manager_*` tools, RPC route `/plugins/dsh-skills-mcp-group-manager/rpc` |
 | `lib/client.js` | Client half-plugin: centered manager dialog + native header popover + new-session preselection + settings page |
 | `lib/state.js` | Pure state logic (zero dependencies) |
-| `lib/store.js` | State storage (atomic write + serialized write chain + fault-tolerant read) |
+| `lib/store.js` | State storage (atomic write + cross-generation serialized commit + fault-tolerant read) |
+| `lib/state-coordinator.js` | Per-process, per-profile state generation and commit coordination (visible write failures, stale writes rejected) |
+| `lib/mcp-lifecycle.js` | Dynamic MCP entry ownership, cross-module unique ids, readiness checks, and shared teardown |
 | `scripts/cleanup.mjs` | `postuninstall` cleanup script |
 | `cordis.patch.yml` | Bundle patch that inserts the plugin line into the host composition |
 
@@ -76,7 +78,9 @@ By default every session follows the global group toggles. A session can record 
 
 - Tools: `manager_session_get` reports the calling session's override and effective groups; `manager_session_set` sets it, with `enabledGroupIds: null` restoring inheritance. Both act on the caller's own session.
 - RPC: `manager.session.get` takes `{ sessionId }`; `manager.session.set` takes `{ sessionId, enabledGroupIds }`. Both return `{ override, effectiveGroupIds }`, where `override: null` means inheritance; unknown sessions or groups report `not-found`.
-- UI: the header "Skills & MCP" button (gear icon) opens an anchored non-modal dialog with this session's group checkboxes, "Follow global", global group management, and the Connectors entry. It focuses the first control on open, keeps the normal Tab order, toggles with Enter or Space, and closes on Escape or an outside click while returning focus to the trigger. "Global group management" opens the centered wide manager dialog. The new-session "Skills" entry to the right of the mode selector reuses the same popover and write path under the "Session skills groups" title, with the same "Global group management" action at the bottom right; selecting it closes the popover before the manager opens, and the manager owns focus. When no session id is available or the write returns `not-found`, the selection is staged and retried once when a session appears, without looping or showing an error. The old session-group overlay is removed.
+- UI: the header "Skills & MCP" button (gear icon) opens an anchored non-modal dialog with this session's group checkboxes, "Follow global", global group management, and the Connectors entry. It focuses the first control on open, keeps the normal Tab order, toggles with Enter or Space, and closes on Escape or an outside click while returning focus to the trigger. "Global group management" opens the centered wide manager dialog. The new-session "Skills" entry to the right of the mode selector reuses the same popover and write path under the "Session skills groups" title, with the same "Global group management" action at the bottom right; selecting it closes the popover before the manager opens, and the manager owns focus. When the session id is not available yet, the selection is staged and retried once after the id appears; a `not-found` write only marks that session unavailable and is not retried in a loop or shown as a popup error for the same session. The old session-group overlay is removed.
+
+State writes are coordinated per state file path within one process: plugin reloads in the same profile/process share the commit queue and generation ownership, so old-generation queues, in-flight callbacks, and late writes reject with `stale-generation` and never overwrite a newer generation's confirmed state. Disk failures reject with `write-failed` and keep the previous state intact. This guarantee is limited to the same process/profile; no cross-process file lock is provided (atomic replacement still keeps the file intact).
 
 ## 🚦 Error Codes
 
@@ -90,8 +94,10 @@ RPC failures keep the legacy `error` string and add `code` plus optional `fields
 | `conflict` | The official connector configuration changed | The official server rows changed after the revision was read |
 | `refused` | Official Connectors refused the import | Name conflict, failed configuration validation, a row that cannot start, or a failed disable switch |
 | `forbidden-origin` | The request origin is not allowed | Cross-origin RPC, a `null` Origin, URL userinfo, or a Host mismatch |
+| `stale-generation` | The plugin generation was unloaded or replaced | An old-generation request or write tries to finish after unload/reload |
+| `write-failed` | Persisting state failed | Unwritable directory or failed write/atomic replace; the existing file and memory stay at the last successful commit |
 | `unknown-method` | Unknown RPC method | The requested RPC `method` is not registered, e.g. a typo or a removed method called by an older client |
-| `internal` | Unclassified internal error | Any non-`McpError` failure, such as state I/O or JSON body parsing |
+| `internal` | Unclassified internal error | Any non-`McpError` failure or JSON body parsing error |
 
 ## 🛡️ Security Boundary
 

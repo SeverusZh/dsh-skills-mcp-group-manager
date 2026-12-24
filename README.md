@@ -54,10 +54,12 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 | 文件 | 说明 |
 | --- | --- |
-| `lib/index.js` | Host 半插件:状态模型、skill 目录过滤(shadow provider `skill-manager-filter`)、MCP 枚举/restrict/动态挂载(经 loader)、15 个 `manager_*` 工具、RPC 路由 `/plugins/dsh-mcp-skill-manager/rpc` |
+| `lib/index.js` | Host 半插件:状态模型、skill 目录过滤(shadow provider `skill-manager-filter`)、MCP 枚举/restrict/动态挂载(经 loader)、15 个 `manager_*` 工具、RPC 路由 `/plugins/dsh-skills-mcp-group-manager/rpc` |
 | `lib/client.js` | Client 半插件:居中管理窗口 + 原生头部弹层 + 新会话预选 + 设置页 |
 | `lib/state.js` | 纯状态逻辑(零依赖) |
-| `lib/store.js` | 状态存储(原子写 + 序列化写链 + 容错读取) |
+| `lib/store.js` | 状态存储(原子写 + 跨代序列化提交 + 容错读取) |
+| `lib/state-coordinator.js` | 同进程同 profile 跨插件的状态代际与提交协调(写失败可见、旧代写入拒绝) |
+| `lib/mcp-lifecycle.js` | 动态 MCP 条目所有权、跨模块唯一 ID、就绪检查与共享收尾 |
 | `scripts/cleanup.mjs` | `postuninstall` 清理脚本 |
 | `cordis.patch.yml` | bundle 补丁,把插件行插入宿主组合 |
 
@@ -78,7 +80,9 @@ dsh plugin --profile web remove dsh-skills-mcp-group-manager
 
 - 工具：`manager_session_get` 读取当前会话的覆盖与生效分组；`manager_session_set` 设置当前会话的覆盖，`enabledGroupIds` 传 `null` 恢复继承。两者都作用于调用方自己的会话。
 - RPC：`manager.session.get` 接收 `{ sessionId }`，`manager.session.set` 接收 `{ sessionId, enabledGroupIds }`；返回 `{ override, effectiveGroupIds }`，`override` 为 `null` 表示继承，未知会话或分组返回 `not-found`。
-- 界面：会话头部“Skills & MCP”按钮（齿轮图标）打开锚定弹层；内部是本会话分组复选、“跟随全局”、全局分组管理与连接器入口。弹层为 `role="dialog"` 的非模态层，打开时聚焦首个控件，Tab 按原生顺序移动，Enter/Space 切换，Escape 或点击外部关闭并把焦点还给触发按钮。“全局分组管理”打开居中宽幅管理窗口。新会话模式选择器右侧的“Skills”入口复用同一弹层与写入逻辑，弹层标题为“会话Skills分组”，底部右侧同一位置提供“全局分组管理”；点击后先关闭弹层再打开管理窗口，焦点由管理窗口接管。尚未拿到会话或返回 `not-found` 时暂存选择，会话出现后只重试一次，不循环、不弹错误。旧会话分组 overlay 已移除。
+- 界面：会话头部“Skills & MCP”按钮（齿轮图标）打开锚定弹层；内部是本会话分组复选、“跟随全局”、全局分组管理与连接器入口。弹层为 `role="dialog"` 的非模态层，打开时聚焦首个控件，Tab 按原生顺序移动，Enter/Space 切换，Escape 或点击外部关闭并把焦点还给触发按钮。“全局分组管理”打开居中宽幅管理窗口。新会话模式选择器右侧的“Skills”入口复用同一弹层与写入逻辑，弹层标题为“会话Skills分组”，底部右侧同一位置提供“全局分组管理”；点击后先关闭弹层再打开管理窗口，焦点由管理窗口接管。会话 ID 尚未就绪时暂存选择并在 ID 出现后重试一次；写入返回 `not-found` 时只把该会话标记为不可用，不在同一会话上循环重试或弹错。旧会话分组 overlay 已移除。
+
+状态写入按实际状态文件路径在同进程内协调：同一 profile/进程的插件重载共享写队列与代际归属，卸载或替换后旧代队列、在途回调和迟到写入会以 `stale-generation` 拒绝，不会覆盖新代已确认状态；落盘失败以 `write-failed` 返回并保留既有状态。此保证限于同进程同 profile，不提供跨进程文件锁（原子替换仍防止文件损坏）。
 
 ## 🚦 错误码 / Error Codes
 
@@ -92,8 +96,10 @@ RPC 失败信封保留 `error` 字符串，并附 `code` 与可选的 `fields`�
 | `conflict` | 官方连接器配置已变化 | 读取 revision 后官方服务器行发生变化 |
 | `refused` | 官方连接器拒绝导入 | 名称冲突、配置校验失败、行无法启动或禁用切换失败 |
 | `forbidden-origin` | 请求来源不被允许 | RPC 跨源请求、Origin 为 `null`、Origin 带 userinfo 或与请求 Host 不一致 |
+| `stale-generation` | 插件代际已卸载或被替换 | 卸载/重载期间旧代未完成请求或旧代写入尝试提交 |
+| `write-failed` | 状态落盘失败 | 目录不可写、写入或原子替换错误；既有文件与内存状态保持上一次成功提交 |
 | `unknown-method` | 未知 RPC 方法 | 请求的 RPC `method` 未注册，如方法名拼写错误或旧客户端调用已移除的方法 |
-| `internal` | 未分类的内部错误 | 非 `McpError` 的其他失败，如状态读写失败或请求体 JSON 解析失败 |
+| `internal` | 未分类的内部错误 | 非 `McpError` 的其他失败或请求体 JSON 解析失败 |
 
 ## 🛡️ 安全边界 / Security Boundary
 
