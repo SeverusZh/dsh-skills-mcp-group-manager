@@ -44,13 +44,11 @@ dsh plugin --profile web add dsh-skills-mcp-group-manager
 
 ## 🗑️ 卸载 / Uninstall
 
-卸载时数据随插件一并删除。
-
 ```bash
 dsh plugin --profile web remove dsh-skills-mcp-group-manager
 ```
 
-包管理器执行 `postuninstall` 脚本(`scripts/cleanup.mjs`)时会删除整个状态目录 `~/.dsh/mcp-skill-manager/`(含 `state.json`),分组与 MCP 配置随插件一同移除。在 pnpm 11 等不执行依赖卸载脚本的环境下,`dsh plugin remove` 只移除插件本身,状态目录不会自动删除,此时请手动清理:`rm -rf ~/.dsh/mcp-skill-manager`。
+插件状态位于实际 `DSH_HOME` 下的 `mcp-skill-manager/` 目录（未设置 `DSH_HOME` 时为 `~/.dsh/mcp-skill-manager/`）。包管理器执行 `postuninstall` 脚本（`scripts/cleanup.mjs`）时会按实际 `DSH_HOME` 删除该目录；pnpm 11 等默认不执行依赖卸载脚本的环境下，`dsh plugin remove` 只移除插件本身，状态目录会保留。此时请确认实际 `DSH_HOME` 后手动删除其中的 `mcp-skill-manager/` 目录，或运行 `node <插件安装目录>/scripts/cleanup.mjs`。
 
 ## 🧱 组成 / Structure
 
@@ -107,13 +105,13 @@ DSH 0.2.1 起兼容门禁优先读取 `engines.dsh`。本插件声明 **`engines
 
 | DSH 版本 | 状态 |
 | --- | --- |
-| 0.2.3-alpha.3 | ✅ 已实测兼容（历史记录：101 项测试 / 真实 registry 探针） |
+| 0.2.3-alpha.3 | ✅ 已实测兼容（历史记录：真实 registry 探针 / 状态与 MCP RPC 实测） |
 | 0.3.0-rc.4 | ✅ 回归：全量测试与真实 registry 探针、隔离安装加载卸载 |
 | 0.4.0-alpha.1 | ✅ 适配：全量测试、真实 v3 workspace registry 与 dsh-tools 探针、隔离安装加载卸载 |
 
 > 只列出**实际跑过**的版本；未实测的不列。DSH 0.4.0-alpha.1 是上游 alpha 预发布版本，上表只记录该预发布版本的实测结果；正式 0.4.0 尚未发布，本版本未做正式版测试。DSH 0.4.0-alpha.1 宿主要求 Node `^24.22.3 || >=26.13.1`；插件自身仍声明 Node `>=18`，CI 与发布使用宿主支持的 Node 26.13.1（CI 同时覆盖 24.22.3）。
 
-v0.5.6 适配 DSH 0.4.0-alpha.1 的 v3 工作区注册表：`manager_skills_list` 通过 `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` 解析工作区目录，同时保留旧版 `Workspace.path` 回退；缺失环境只跳过并告警。v0.4.1 起 `engines.dsh` 提升到 **>=0.2.3-alpha.3**（工具注册表 API 迁移）；v0.3.9 支持 DSH **0.1.5-rc.1+**，已在 **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** 实测（peer `>=0.1.7-rc.1`，真实 dsh-tools registry 探针通过；0.1.7-rc.2 上 `manager.state.get` RPC 实测返回；0.2.0-rc.1 上通过新的兼容性门禁并正常加载；0.2.1-rc.1 兼容门禁与 52 项测试通过，0.2.1-rc.2 上真实 dsh-tools registry 探针 52/52 通过）；旧版 DSH（0.1.0-rc.x）请使用最后兼容的 npm 版本 **0.3.2**。
+v0.5.6-beta.0 适配 DSH 0.4.0-alpha.1：`manager_skills_list` 通过 `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` 解析工作区目录并保留旧版 `Workspace.path` 回退，空闲工作区通过宿主默认 preset scope 读取仅 preset 挂载的真实项目技能，缺失环境只跳过并告警；MCP 卸载兼容同步 `loader.remove`、异步拒绝与创建中卸载。按发布约定该 alpha 适配只走 `dev-<DSH 版本>` 验证与 npm beta，正式发布仍由原有 tag 流程负责。v0.4.1 起 `engines.dsh` 提升到 **>=0.2.3-alpha.3**（工具注册表 API 迁移）；v0.3.9 支持 DSH **0.1.5-rc.1+**，已在 **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** 实测（peer `>=0.1.7-rc.1`，真实 dsh-tools registry 探针通过；0.1.7-rc.2 上 `manager.state.get` RPC 实测返回；0.2.0-rc.1 上通过新的兼容性门禁并正常加载；0.2.1-rc.1 兼容门禁与 52 项测试通过，0.2.1-rc.2 上真实 dsh-tools registry 探针 52/52 通过）；旧版 DSH（0.1.0-rc.x）请使用最后兼容的 npm 版本 **0.3.2**。
 
 ## 📄 许可证 / License
 

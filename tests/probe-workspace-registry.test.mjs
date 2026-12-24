@@ -15,13 +15,16 @@ import { apply as applyManager } from '../lib/index.js';
 
 const DSH_PKG_ROOT = process.env.DSH_PKG_ROOT ?? (existsSync('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai') ? '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai' : '/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai');
 const workspaceManifestPath = join(DSH_PKG_ROOT, 'dsh-workspace/package.json');
-const workspaceVersion = existsSync(workspaceManifestPath) ? JSON.parse(readFileSync(workspaceManifestPath, 'utf8')).version : undefined;
-const [workspaceMajor, workspaceMinor] = (workspaceVersion ?? '').split('.').map(Number);
-const v3Registry = workspaceVersion !== undefined && (workspaceMajor > 0 || (workspaceMajor === 0 && workspaceMinor >= 4));
+const workspaceVersion = JSON.parse(readFileSync(workspaceManifestPath, 'utf8')).version;
+const [workspaceMajor, workspaceMinor] = String(workspaceVersion).split('.').map(Number);
+if (!Number.isInteger(workspaceMajor) || !Number.isInteger(workspaceMinor)) {
+  throw new Error(`unrecognized DSH workspace version ${JSON.stringify(workspaceVersion)} at ${workspaceManifestPath}`);
+}
+const legacyRegistry = workspaceMajor === 0 && workspaceMinor < 4;
+const skip = legacyRegistry ? `DSH ${workspaceVersion} has no v3 workspace registry` : false;
 
 let dsh;
-try {
-  if (!v3Registry) throw new Error('not a v3 registry');
+if (!legacyRegistry) {
   dsh = {
     cordis: await import(pathToFileURL(join(DSH_PKG_ROOT, 'cordis/lib/index.js'))),
     storage: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-storage/lib/index.js'))),
@@ -29,11 +32,7 @@ try {
     storageJson: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-storage-json/lib/index.js'))),
     workspace: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-workspace/lib/index.js'))),
   };
-} catch {
-  dsh = undefined;
 }
-
-const skip = dsh === undefined && 'DSH 0.4 workspace registry packages not available';
 
 const skillEntry = (name) => ({
   name,

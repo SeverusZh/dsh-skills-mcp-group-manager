@@ -70,16 +70,19 @@ function fakeCtx(options = {}) {
       async create(entry) {
         loaderCalls.push({ op: 'create', id: entry.id, entry });
         options.events?.push(`loader:create:${entry.id}`);
+        if (options.createImpl) return await options.createImpl(entry);
       },
-      async remove(id) {
+      remove(id) {
         loaderCalls.push({ op: 'remove', id });
         options.events?.push(`loader:remove:${id}`);
+        if (options.removeImpl) return options.removeImpl(id);
       },
     },
     on(name, listener) { listeners.push({ name, listener }); return () => {}; },
     effect(callback, label) { effects.push({ callback, label }); return () => {}; },
     get(key) {
       if (key === 'workspaceRegistry') return options.workspaceRegistry;
+      if (key === 'agentPresets') return options.agentPresets;
       if (key === 'connectors') return options.connectors;
       if (key === 'webServer') {
         return options.webServer === true
@@ -385,6 +388,89 @@ test('manager_skills_list resolves v3 workspace directories through environments
   const out = await tool.execute({});
   assert.deepEqual(out.skills.map((skill) => skill.name).sort(), ['active-skill', 'idle-skill', 'shared']);
   assert.deepEqual(hostCalls, ['/ws/idle'], 'the active workspace is collected through the live agent only');
+});
+
+test('manager_skills_list reads idle workspace skills through the default preset scope lease', async () => {
+  const presetKey = {};
+  const leaseCalls = [];
+  let disposed = 0;
+  const { ctx, tools } = fakeCtx({
+    agentPresets: {
+      async acquireScope() {
+        leaseCalls.push('acquire');
+        return {
+          key: presetKey,
+          [Symbol.asyncDispose]: async () => { disposed += 1; },
+        };
+      },
+    },
+    workspaceRegistry: {
+      list: () => [{ id: 'ws-idle', defaultEnvironmentId: 'env-idle' }],
+      environments: { mainDirectory: () => '/ws/idle' },
+    },
+  });
+  const listCalls = [];
+  ctx.skills.list = async (listOptions) => {
+    listCalls.push(listOptions);
+    if (listOptions?.cwd === '/ws/idle' && listOptions?.scope === presetKey) return [skillEntry('idle-preset-skill')];
+    return [];
+  };
+  apply(ctx, {});
+  const tool = tools.find((entry) => entry.name === 'manager_skills_list');
+  const out = await tool.execute({});
+  assert.deepEqual(out.skills.map((skill) => skill.name), ['idle-preset-skill']);
+  assert.deepEqual(listCalls, [{ cwd: '/ws/idle', scope: presetKey }]);
+  assert.deepEqual(leaseCalls, ['acquire']);
+  assert.equal(disposed, 1, 'the preset scope lease is released after workspace reads');
+});
+
+test('manager_skills_list releases the preset lease on a rejected workspace read and falls back when scope acquisition fails', async () => {
+  const presetKey = {};
+  let disposed = 0;
+  const { ctx, tools, warnings } = fakeCtx({
+    agentPresets: {
+      async acquireScope() {
+        return {
+          key: presetKey,
+          [Symbol.asyncDispose]: async () => { disposed += 1; },
+        };
+      },
+    },
+    workspaceRegistry: {
+      list: () => [{ id: 'ws-bad', defaultEnvironmentId: 'env-bad' }],
+      environments: { mainDirectory: () => '/ws/bad' },
+    },
+  });
+  ctx.skills.list = async (listOptions) => {
+    if (listOptions?.cwd === '/ws/bad') throw new Error('EACCES');
+    return [];
+  };
+  apply(ctx, {});
+  const tool = tools.find((entry) => entry.name === 'manager_skills_list');
+  const out = await tool.execute({});
+  assert.deepEqual(out.skills, []);
+  assert.equal(disposed, 1, 'the lease is released when a scoped read rejects');
+  assert.ok(warnings.some((message) => String(message).includes('/ws/bad')));
+
+  const fallbackCalls = [];
+  const fallback = fakeCtx({
+    agentPresets: {
+      async acquireScope() { throw new Error('no default preset'); },
+    },
+    workspaceRegistry: {
+      list: () => [{ path: '/ws/legacy' }],
+    },
+  });
+  fallback.ctx.skills.list = async (listOptions) => {
+    fallbackCalls.push(listOptions);
+    return listOptions?.cwd === '/ws/legacy' ? [skillEntry('legacy-skill')] : [];
+  };
+  apply(fallback.ctx, {});
+  const fallbackTool = fallback.tools.find((entry) => entry.name === 'manager_skills_list');
+  const fallbackOut = await fallbackTool.execute({});
+  assert.deepEqual(fallbackOut.skills.map((skill) => skill.name), ['legacy-skill']);
+  assert.deepEqual(fallbackCalls, [{ cwd: '/ws/legacy' }], 'scope acquisition failure keeps the global cwd read');
+  assert.ok(fallback.warnings.some((message) => String(message).includes('default preset skill scope unavailable')));
 });
 
 test('manager_skills_list skips a v3 workspace whose environment is missing and keeps the rest', async () => {
@@ -1014,16 +1100,190 @@ test('RPC origin guard handles merged origins, a missing Host, and loopback auth
   assert.equal(res.code, 'forbidden-origin');
 });
 
-test('cleanup effect disposes every tool registration (no tool leaks on unload)', () => {
+test('cleanup effect disposes every tool registration (no tool leaks on unload)', async () => {
   const { ctx, tools, toolDisposers, effects } = fakeCtx();
   apply(ctx, {});
   const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
   assert.ok(cleanup, 'cleanup effect present');
   assert.equal(toolDisposers.length, 0, 'no disposals before cleanup');
   const disposer = cleanup.callback();
-  disposer();
+  await disposer();
   assert.equal(toolDisposers.length, tools.length, 'every tool registration disposed on unload');
   assert.deepEqual([...toolDisposers].sort(), tools.map((tool) => tool.name).sort());
+});
+
+test('plugin unload removes two mounted MCP entries with a synchronous void loader.remove and hot reload remounts them', async () => {
+  const removed = [];
+  const options = {
+    removeImpl(id) {
+      removed.push(id);
+    },
+  };
+  const { ctx, tools, effects, toolDisposers, loaderCalls } = fakeCtx(options);
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_add').execute({ serverName: 'alpha', transport: 'stdio', command: 'cmd-a' });
+  await byName.get('manager_mcp_add').execute({ serverName: 'beta', transport: 'stdio', command: 'cmd-b' });
+  let listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', true], ['beta', true]]);
+
+  const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
+  const disposer = cleanup.callback();
+  await disposer();
+  assert.deepEqual(removed.sort(), ['msm-mcp-alpha', 'msm-mcp-beta'], 'unload removes every mounted entry when loader.remove returns undefined');
+  assert.equal(toolDisposers.length, tools.length, 'all tool registrations are disposed on unload');
+  assert.equal(loaderCalls.filter((call) => call.op === 'remove').length, 2);
+
+  apply(ctx, {});
+  await new Promise((resolve) => setImmediate(resolve));
+  const reloaded = tools.slice(-15);
+  const reloadedByName = new Map(reloaded.map((tool) => [tool.name, tool]));
+  listed = await reloadedByName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', true], ['beta', true]], 'hot reload remounts the persisted user servers');
+});
+
+test('plugin unload continues past a synchronous remove throw and keeps the failed entry retryable', async () => {
+  let failFirst = true;
+  const removed = [];
+  const options = {
+    removeImpl(id) {
+      removed.push(id);
+      if (failFirst && id === 'msm-mcp-alpha') throw new Error('loader busy');
+    },
+  };
+  const { ctx, tools, effects, warnings } = fakeCtx(options);
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_add').execute({ serverName: 'alpha', transport: 'stdio', command: 'cmd-a' });
+  await byName.get('manager_mcp_add').execute({ serverName: 'beta', transport: 'stdio', command: 'cmd-b' });
+  const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
+  const disposer = cleanup.callback();
+  await disposer();
+  assert.deepEqual(removed, ['msm-mcp-alpha', 'msm-mcp-beta'], 'a failing remove does not stop the remaining removals');
+  assert.ok(warnings.some((message) => String(message).includes('unload of "alpha" failed')));
+  let listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', true], ['beta', false]], 'the live failed mount stays visible');
+
+  failFirst = false;
+  await disposer();
+  assert.deepEqual(removed, ['msm-mcp-alpha', 'msm-mcp-beta', 'msm-mcp-alpha'], 'a second cleanup retry removes only the retained entry');
+  listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', false], ['beta', false]]);
+});
+
+test('plugin unload handles asynchronous remove rejections and retains the live mount', async () => {
+  const removed = [];
+  const options = {
+    removeImpl(id) {
+      removed.push(id);
+      return id === 'msm-mcp-alpha' ? Promise.reject(new Error('loader rejected')) : Promise.resolve();
+    },
+  };
+  const { ctx, tools, effects, warnings } = fakeCtx(options);
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_add').execute({ serverName: 'alpha', transport: 'stdio', command: 'cmd-a' });
+  await byName.get('manager_mcp_add').execute({ serverName: 'beta', transport: 'stdio', command: 'cmd-b' });
+  const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
+  const disposer = cleanup.callback();
+  await disposer();
+  assert.deepEqual(removed, ['msm-mcp-alpha', 'msm-mcp-beta']);
+  assert.ok(warnings.some((message) => String(message).includes('unload of "alpha" failed')));
+  const listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['alpha', true], ['beta', false]]);
+});
+
+test('unload during an in-flight mount removes the late-created entry without hiding persisted state', async () => {
+  let resolveCreate;
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  const created = new Promise((resolve) => { resolveCreate = resolve; });
+  const events = [];
+  const options = {
+    events,
+    createImpl: () => { markStarted(); return created; },
+    removeImpl(id) { events.push(`removed:${id}`); },
+  };
+  const { ctx, tools, effects, warnings } = fakeCtx(options);
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  const addPromise = byName.get('manager_mcp_add').execute({ serverName: 'late', transport: 'stdio', command: 'cmd' });
+  await started;
+  const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
+  await cleanup.callback()();
+  resolveCreate();
+  await addPromise;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, ['loader:create:msm-mcp-late', 'loader:remove:msm-mcp-late', 'removed:msm-mcp-late']);
+  assert.equal(warnings.length, 0);
+  const listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['late', false]], 'the persisted server entry is kept while the late mount is removed');
+});
+
+test('a rejected mount after unload is contained and leaves no tracked mount', async () => {
+  let rejectCreate;
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  const created = new Promise((_, reject) => { rejectCreate = reject; });
+  const removed = [];
+  const options = {
+    createImpl: () => { markStarted(); return created; },
+    removeImpl(id) { removed.push(id); },
+  };
+  const { ctx, tools, effects, warnings } = fakeCtx(options);
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  const addPromise = byName.get('manager_mcp_add').execute({ serverName: 'fail-late', transport: 'stdio', command: 'cmd' });
+  await started;
+  await effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup').callback()();
+  rejectCreate(new Error('create refused'));
+  await addPromise;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(removed, [], 'nothing is removed for a mount that never resolved');
+  assert.ok(warnings.some((message) => String(message).includes('mount of "fail-late" failed')));
+  const listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['fail-late', false]]);
+});
+
+test('a failed dynamic removal keeps the state and live mount so a later retry succeeds', async () => {
+  let failures = 1;
+  const removed = [];
+  const options = {
+    removeImpl(id) {
+      removed.push(id);
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error('loader busy');
+      }
+    },
+  };
+  const { ctx, tools } = fakeCtx(options);
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_add').execute({ serverName: 'busy', transport: 'stdio', command: 'cmd' });
+
+  await assert.rejects(
+    byName.get('manager_mcp_toggle').execute({ serverName: 'busy', enabled: false }),
+    (error) => error.code === 'refused' && error.message.includes('could not be detached: loader busy'),
+  );
+  let listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.enabled, server.live]), [['busy', true, true]]);
+  await byName.get('manager_mcp_toggle').execute({ serverName: 'busy', enabled: false });
+  listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.enabled, server.live]), [['busy', false, false]]);
+
+  failures = 1;
+  await byName.get('manager_mcp_toggle').execute({ serverName: 'busy', enabled: true });
+  await assert.rejects(
+    byName.get('manager_mcp_remove').execute({ serverName: 'busy' }),
+    (error) => error.code === 'refused' && error.message.includes('could not be detached: loader busy'),
+  );
+  listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['busy', true]], 'the failed removal keeps the user server entry');
+  await byName.get('manager_mcp_remove').execute({ serverName: 'busy' });
+  listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers, [], 'retrying the removal completes and clears the entry');
+  assert.equal(removed.length, 4);
 });
 
 test('tool definitions carry valid raw JSON schemas (required names exist in properties)', () => {

@@ -127,6 +127,7 @@ test('probe: manager tools register, execute, and restrict through the REAL dsh-
     dsh.skillFilesystem.apply(agentCtx, {
       providerName: 'probe-agent-fs',
       dshHome: home,
+      agentsHome: join(home, 'agents-home'),
       includeDefaultRoots: true,
       watch: false,
     });

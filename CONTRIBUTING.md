@@ -24,7 +24,7 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `npm test` | 测试（`node --test`，12 个文件） |
+| `npm test` | 测试（`node --test`，16 个文件） |
 
 ### 目录结构
 
@@ -98,6 +98,7 @@ DSH 启动时会检查插件的 `peerDependencies`：对 `@deepseek-ai/dsh` 与
 3. **正式版**（进 `latest`）需要：bump `package.json` 版本 + 写 `CHANGELOG.md` 对应段落
    + 打 git tag + 建 GitHub Release + `npm publish`（默认 latest）。
 4. **beta 提交只 bump `package.json`，不写 CHANGELOG 段落**（正式版才写）。
+5. 面向 DSH alpha/next 的适配（例如当前 `0.5.6-beta.0` 对应的 DSH `0.4.0-alpha.1`）先在 `dev-<DSH 版本>` 分支验证，再按本节以 `npm publish --tag beta` 发布；现有 tag 触发的正式发布流程保持不变，不新增其他发布渠道。
 
 ## 提 PR
 

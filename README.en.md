@@ -42,13 +42,11 @@ dsh plugin --profile web add dsh-skills-mcp-group-manager
 
 ## 🗑️ 卸载 / Uninstall
 
-Uninstalling removes the data together with the plugin.
-
 ```bash
 dsh plugin --profile web remove dsh-skills-mcp-group-manager
 ```
 
-When the package manager runs the package's `postuninstall` script (`scripts/cleanup.mjs`), it deletes the entire state directory `~/.dsh/mcp-skill-manager/` (including `state.json`), so groups and MCP configuration are removed together with the plugin. Package managers such as pnpm 11 in their default dependency-script policy do not run a dependency's uninstall scripts on `dsh plugin remove`; the plugin itself is removed but the state directory remains, so remove it manually: `rm -rf ~/.dsh/mcp-skill-manager`.
+The plugin state lives in `mcp-skill-manager/` under the actual `DSH_HOME` (or `~/.dsh/mcp-skill-manager/` when `DSH_HOME` is unset). When the package manager runs the package's `postuninstall` script (`scripts/cleanup.mjs`), it removes that directory for the actual `DSH_HOME`. Package managers such as pnpm 11 in their default dependency-script policy do not run a dependency's uninstall scripts on `dsh plugin remove`; the plugin itself is removed but the state directory remains. Check the actual `DSH_HOME` and remove only its `mcp-skill-manager/` directory manually, or run `node <plugin-install-dir>/scripts/cleanup.mjs`.
 
 ## 🧱 组成 / Structure
 
@@ -105,13 +103,13 @@ Since DSH 0.2.1 the compatibility gate prefers `engines.dsh`. This plugin declar
 
 | DSH version | Status |
 | --- | --- |
-| 0.2.3-alpha.3 | ✅ Verified (historical: 101 tests / real registry probes) |
+| 0.2.3-alpha.3 | ✅ Verified (historical: real registry probes / state and MCP RPC measurements) |
 | 0.3.0-rc.4 | ✅ Regression: full tests, real registry probes, isolated install/load/uninstall |
 | 0.4.0-alpha.1 | ✅ Adaptation: full tests, real v3 workspace registry and dsh-tools probes, isolated install/load/uninstall |
 
 > Only versions that were **actually run** are listed; untested versions are omitted. DSH 0.4.0-alpha.1 is an upstream alpha prerelease: the row records that prerelease only. Formal 0.4.0 has not been released and was not tested. DSH 0.4.0-alpha.1 hosts require Node `^24.22.3 || >=26.13.1`; the plugin itself still declares Node `>=18`, while CI and release run on host-supported Node 26.13.1 (CI also covers 24.22.3).
 
-v0.5.6 adapts to the DSH 0.4.0-alpha.1 v3 workspace registry: `manager_skills_list` resolves workspace directories through `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`, keeps the legacy `Workspace.path` fallback, and skips a workspace with a missing environment with a warning. Since v0.4.1 `engines.dsh` is **>=0.2.3-alpha.3** (tool registry API migration); v0.3.9 targeted DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passed; on 0.1.7-rc.2 the `manager.state.get` RPC returned as measured; on 0.2.0-rc.1 it passed the compatibility gate and loaded normally; 0.2.1-rc.1 passed the gate and 0.2.1-rc.2 passed the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**.
+v0.5.6-beta.0 adapts to DSH 0.4.0-alpha.1: `manager_skills_list` resolves workspace directories through `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` with the legacy `Workspace.path` fallback, reads preset-only project skills for idle workspaces through the host default preset scope, and skips a workspace with a missing environment with a warning; MCP unload handles synchronous `loader.remove`, asynchronous rejection, and disposal during mount. Following the release policy, this alpha adaptation is verified on a `dev-<DSH version>` branch and published as npm beta only; formal releases stay on the existing tag workflow. Since v0.4.1 `engines.dsh` is **>=0.2.3-alpha.3** (tool registry API migration); v0.3.9 targeted DSH **0.1.5-rc.1+**, verified on **0.1.5-rc.1 / 0.1.5-rc.2 / 0.1.6-alpha.2 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1** (peer `>=0.1.7-rc.1`; the real dsh-tools registry probe passed; on 0.1.7-rc.2 the `manager.state.get` RPC returned as measured; on 0.2.0-rc.1 it passed the compatibility gate and loaded normally; 0.2.1-rc.1 passed the gate and 0.2.1-rc.2 passed the real dsh-tools registry probes); for older DSH releases (0.1.0-rc.x) use the last compatible npm version, **0.3.2**.
 
 ## 📄 许可证 / License
 

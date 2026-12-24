@@ -24,7 +24,7 @@ Thank you for your interest in contributing to this project!
 
 | Command | Purpose |
 | --- | --- |
-| `npm test` | Tests (`node --test`, 11 files) |
+| `npm test` | Tests (`node --test`, 16 files) |
 
 ### Layout
 
@@ -110,6 +110,10 @@ Widening this range is a **public commitment** and must be backed by real testin
    `npm publish` (default `latest`).
 4. **A beta commit only bumps `package.json` and adds no CHANGELOG section**
    (those are written for formal releases).
+5. Adaptations for DSH alpha/next lines (such as `0.5.6-beta.0` for DSH
+   `0.4.0-alpha.1`) are verified on the `dev-<DSH version>` branch and published
+   with `npm publish --tag beta` as described above; the existing tag-triggered
+   release workflow stays unchanged, and no additional release channel is added.
 
 ## Opening a PR
 
