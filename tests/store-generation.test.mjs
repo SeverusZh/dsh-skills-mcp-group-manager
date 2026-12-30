@@ -3,6 +3,8 @@
  * Uses temporary DSH_HOME directories; never touches the developer home.
  */
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -120,6 +122,48 @@ test('store: write failure rejects visibly, keeps memory and disk state, and rec
     assert.deepEqual(after.groups.map((group) => group.id), ['base', 'after']);
   } finally {
     await chmod(dir, 0o700).catch(() => {});
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('store: generation retired right after rename keeps the committed disk and memory state', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'msm-store-rename-'));
+  const file = join(home, 'mcp-skill-manager', 'state.json');
+  const originalRename = fsp.rename;
+  try {
+    await writeInitial(home, {
+      ...BASE,
+      mcp: [{ serverName: 'srv', transport: 'stdio', command: 'cmd', args: [], env: {}, enabled: true, addedByUser: true }],
+    });
+    const logger = { warn() {}, error() {} };
+    const oldStore = createStateStore({ dshHome: home, logger });
+    oldStore.loadSync();
+    fsp.rename = async (from, to) => {
+      const result = await originalRename(from, to);
+      if (String(to) === String(file)) oldStore.deactivate('plugin generation was unloaded before the operation completed');
+      return result;
+    };
+    syncBuiltinESMExports();
+    const result = await oldStore.mutate((state) => ({
+      nextState: { ...state, mcp: [] },
+      value: { serverName: 'srv' },
+    }));
+    assert.equal(result.changed, true);
+    assert.equal(result.stale, true, 'a retired generation reports the committed result instead of rejecting');
+    const onDisk = JSON.parse(await readFile(file, 'utf8'));
+    assert.deepEqual(onDisk.mcp, [], 'the rename commit stays on disk');
+    assert.deepEqual(oldStore.get().mcp, [], 'the shared coordinator state tracks the committed state');
+    assert.deepEqual(result.state.mcp, []);
+    await assert.rejects(oldStore.mutate(() => ({ nextState: { ...BASE, mcp: [] } })), (error) => error.code === 'stale-generation');
+    fsp.rename = originalRename;
+    syncBuiltinESMExports();
+    const newStore = createStateStore({ dshHome: home, logger });
+    newStore.claimGeneration();
+    const loaded = newStore.loadSync();
+    assert.deepEqual(loaded.mcp, [], 'the next generation loads the committed state');
+  } finally {
+    fsp.rename = originalRename;
+    syncBuiltinESMExports();
     await rm(home, { recursive: true, force: true });
   }
 });

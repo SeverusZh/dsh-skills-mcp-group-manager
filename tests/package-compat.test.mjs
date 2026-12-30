@@ -49,7 +49,7 @@ test('Cordis service keys avoid dotted legacy aliases while slot ids stay unchan
   assert.ok(hostGetKeys.length > 0, 'host optional service reads found');
   for (const key of hostGetKeys) {
     assert.equal(key.includes('.'), false, `service key must not rely on dotted normalization: ${key}`);
-    assert.ok(['skills', 'tools', 'agentPresets', 'workspaceRegistry', 'connectors'].includes(key), `unexpected service key ${key}`);
+    assert.ok(['skills', 'tools', 'agentPresets', 'workspaceRegistry', 'connectors', 'configEditor', 'credentials'].includes(key), `unexpected service key ${key}`);
   }
   const webKeysMatch = host.match(/const WEB_SERVER_KEYS = \[([^\]]+)\];/);
   assert.ok(webKeysMatch, 'web server candidate key list found');

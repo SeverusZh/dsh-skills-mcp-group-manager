@@ -613,8 +613,19 @@ test('generation race: old import blocked in saveServer rejects and rolls back o
       async *watchServers() {
         listIndex += 1;
         if (listIndex === 1) yield { available: true, revision: 'rev-1', servers: [] };
-        else if (listIndex === 2) yield { available: true, revision: 'rev-2', servers: [{ id: 'mcp-server-A', name: 'A' }] };
-        else yield { available: true, revision: 'rev-3', servers: [] };
+        else if (listIndex === 2) {
+          yield {
+            available: true,
+            revision: 'rev-2',
+            servers: [{
+              id: 'mcp-server-A',
+              name: 'A',
+              state: 'on',
+              inherited: false,
+              raw: { serverName: 'A', transport: 'stdio', command: 'cmd-A', args: [], env: {} },
+            }],
+          };
+        } else yield { available: true, revision: 'rev-3', servers: [] };
       },
       async saveServer() {
         calls.save += 1;

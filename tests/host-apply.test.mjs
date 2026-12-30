@@ -15,6 +15,8 @@
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply } from '../lib/index.js';
@@ -174,36 +176,102 @@ function assertMatchesSchema(node, value, where) {
   if (node.type === 'number') { assert.equal(typeof value, 'number', `${where}: number value`); return; }
 }
 
-/** Fake official connectors service: `lists` is consumed one entry per watchServers call. */
+/** Manifest raw config the host derives from an import draft. */
+function connectorRawFromDraft(draft) {
+  const credentialRef = (serverName, field) => `MCP_${serverName}_${field}`.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+  if (draft.transport === 'stdio') {
+    const env = {};
+    for (const row of draft.env ?? []) {
+      const key = String(row.key).trim();
+      if (row.secret) env[key] = `\${credential:${row.ref ?? credentialRef(draft.name, `ENV_${key}`)}}`;
+      else env[key] = String(row.value ?? '');
+    }
+    const raw = {
+      serverName: draft.name,
+      transport: 'stdio',
+      command: String(draft.command ?? '').trim(),
+      args: (draft.args ?? []).map((arg) => String(arg).trim()).filter((arg) => arg !== ''),
+      env,
+    };
+    const cwd = String(draft.cwd ?? '').trim();
+    if (cwd !== '') raw.cwd = cwd;
+    return raw;
+  }
+  const headers = {};
+  for (const row of draft.headers ?? []) {
+    const key = String(row.key).trim();
+    if (row.secret) headers[key] = `\${credential:${row.ref ?? credentialRef(draft.name, `HEADER_${key}`)}}`;
+    else headers[key] = String(row.value ?? '');
+  }
+  return { serverName: draft.name, transport: 'streamable-http', url: String(draft.url ?? '').trim(), headers };
+}
+
+const cloneJson = (value) => JSON.parse(JSON.stringify(value));
+
+/** Fake official connectors service: stateful unless scripted `lists` are supplied. */
 function fakeConnectors(options = {}) {
   const events = options.events ?? [];
-  const lists = options.lists ?? [{ available: true, revision: 'rev-1', servers: [] }];
+  const scripted = Array.isArray(options.lists);
+  const lists = options.lists ?? [];
+  const servers = cloneJson(options.servers ?? []);
   const calls = { watch: [], save: [], setEnabled: [], remove: [] };
   let listIndex = 0;
+  let revisionNumber = 1;
+  const currentRevision = () => `rev-${revisionNumber}`;
+  const bump = () => { revisionNumber += 1; };
+  const writeDraft = (draft) => {
+    const raw = connectorRawFromDraft(draft);
+    const row = { id: `mcp-server-${draft.name}`, name: draft.name, state: 'on', inherited: false, raw };
+    const index = servers.findIndex((item) => item.id === row.id);
+    if (index >= 0) servers[index] = row;
+    else servers.push(row);
+    bump();
+  };
   const connectors = {
     async *watchServers(signal) {
       calls.watch.push({ signal });
-      const index = Math.min(listIndex, lists.length - 1);
-      listIndex += 1;
-      const next = lists[index];
-      if (next instanceof Error) throw next;
-      yield next;
+      if (scripted) {
+        const index = Math.min(listIndex, lists.length - 1);
+        listIndex += 1;
+        const next = lists[index];
+        if (next instanceof Error) throw next;
+        yield next;
+        return;
+      }
+      yield { available: true, revision: currentRevision(), servers: cloneJson(servers) };
     },
     async saveServer(draft, revision) {
       events.push('saveServer');
       calls.save.push({ draft, revision });
+      if (options.beforeSave) await options.beforeSave(draft);
+      if (options.saveWriteThenError) writeDraft(draft);
       if (options.saveError) throw options.saveError;
+      if (!scripted && !options.saveWriteThenError) writeDraft(draft);
     },
     async setServerEnabled(id, enabled, revision) {
       calls.setEnabled.push({ id, enabled, revision });
       if (options.setEnabledError) throw options.setEnabledError;
+      if (!scripted) {
+        const row = servers.find((item) => item.id === id);
+        if (row !== undefined) {
+          row.state = enabled ? 'on' : 'off';
+          bump();
+        }
+      }
     },
     async removeServer(id, revision) {
       calls.remove.push({ id, revision });
       if (options.removeError) throw options.removeError;
+      if (!scripted) {
+        const index = servers.findIndex((item) => item.id === id);
+        if (index >= 0) {
+          servers.splice(index, 1);
+          bump();
+        }
+      }
     },
   };
-  return { connectors, calls };
+  return { connectors, calls, servers };
 }
 
 test('apply() registers all 15 manager_* tools synchronously', () => {
@@ -1484,7 +1552,13 @@ test('a same-name replacement during import conflicts and keeps the replacement 
         yield {
           available: true,
           revision: 'rev-2',
-          servers: [{ id: 'mcp-server-A', name: 'A', raw: { serverName: 'A', transport: 'stdio', command: 'old-command', args: [] } }],
+          servers: [{
+            id: 'mcp-server-A',
+            name: 'A',
+            state: 'on',
+            inherited: false,
+            raw: { serverName: 'A', transport: 'stdio', command: 'old-command', args: [], env: {} },
+          }],
         };
       }
     },
@@ -1556,6 +1630,70 @@ test('tool definitions carry valid raw JSON schemas (required names exist in pro
     check(tool.parameters, `${tool.name}.parameters`);
     if (tool.output?.schema) check(tool.output.schema, `${tool.name}.output`);
   }
+});
+
+test('a same-config delete and re-add during import is not removed by the old import', async () => {
+  const saveStarted = Promise.withResolvers();
+  const releaseSave = Promise.withResolvers();
+  const { connectors, calls } = fakeConnectors({
+    async beforeSave() {
+      saveStarted.resolve();
+      await releaseSave.promise;
+    },
+  });
+  const { ctx, tools, loaderCalls } = fakeCtx({ connectors });
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  const descriptor = { serverName: 'aba', transport: 'stdio', command: 'cmd', args: ['--same'] };
+  await byName.get('manager_mcp_add').execute(descriptor);
+  const pending = byName.get('manager_mcp_import_to_connector').execute({ serverName: 'aba' })
+    .then(() => 'success', (error) => error.code);
+  await saveStarted.promise;
+  await byName.get('manager_mcp_remove').execute({ serverName: 'aba' });
+  await byName.get('manager_mcp_add').execute(descriptor);
+  releaseSave.resolve();
+  assert.equal(await pending, 'conflict');
+  const persisted = JSON.parse(await readFile(join(stateHome, 'mcp-skill-manager', 'state.json'), 'utf8'));
+  assert.deepEqual(persisted.mcp.map((server) => server.serverName), ['aba'], 'the replacement source survives');
+  const listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.live]), [['aba', true]]);
+  assert.deepEqual(calls.remove, [{ id: 'mcp-server-aba', revision: 'rev-2' }], 'only the import own official row is removed');
+  assert.equal(loaderCalls.filter((call) => call.op === 'create').length, 2, 'replacement mount is created');
+});
+
+test('a source removal committed during rename keeps the official row and the committed state', async () => {
+  const originalRename = fsp.rename;
+  const { connectors, calls, servers } = fakeConnectors();
+  const { ctx, tools, effects } = fakeCtx({ connectors });
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_add').execute({ serverName: 'dual', transport: 'stdio', command: 'cmd' });
+  let disposePromise;
+  fsp.rename = async (from, to) => {
+    const result = await originalRename(from, to);
+    if (String(to).endsWith('state.json') && String(from).includes('.state.')) {
+      const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
+      const disposer = cleanup.callback();
+      disposePromise = disposer();
+      await disposePromise;
+    }
+    return result;
+  };
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(
+      byName.get('manager_mcp_import_to_connector').execute({ serverName: 'dual' }),
+      (error) => error.code === 'stale-generation',
+    );
+  } finally {
+    fsp.rename = originalRename;
+    syncBuiltinESMExports();
+    if (disposePromise) await disposePromise.catch(() => {});
+  }
+  const persisted = JSON.parse(await readFile(join(stateHome, 'mcp-skill-manager', 'state.json'), 'utf8'));
+  assert.deepEqual(persisted.mcp, [], 'source removal is committed on disk');
+  assert.deepEqual(calls.remove, [], 'the official row is never rolled back after the rename commit');
+  assert.deepEqual(servers.map((row) => [row.id, row.state]), [['mcp-server-dual', 'on']]);
 });
 
 test('manager_mcp_import_to_connector imports a stdio server with env through the official connectors service', async () => {
@@ -1656,13 +1794,39 @@ test('manager.mcp.importToConnector imports a streamable-http server through RPC
   assert.deepEqual(state.value.mcp, []);
 });
 
-test('importing a disabled server keeps the official row disabled and removes plugin state', async () => {
+test('importing a disabled server refuses to switch a concurrently replaced row', async () => {
+  const replacement = {
+    id: 'mcp-server-paused',
+    name: 'paused',
+    state: 'on',
+    inherited: false,
+    raw: { serverName: 'paused', transport: 'stdio', command: 'cmd', args: ['other-writer'], env: {} },
+  };
   const { connectors, calls } = fakeConnectors({
     lists: [
       { available: true, revision: 'rev-1', servers: [] },
-      { available: true, revision: 'rev-2', servers: [] },
+      { available: true, revision: 'rev-2', servers: [replacement] },
+      { available: true, revision: 'rev-3', servers: [replacement] },
     ],
   });
+  const { ctx, tools } = fakeCtx({ connectors });
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_add').execute({ serverName: 'paused', transport: 'stdio', command: 'cmd' });
+  await byName.get('manager_mcp_toggle').execute({ serverName: 'paused', enabled: false });
+  await assert.rejects(
+    byName.get('manager_mcp_import_to_connector').execute({ serverName: 'paused' }),
+    (error) => error.code === 'conflict' && error.message.includes('changed while the import was in progress'),
+  );
+  assert.equal(calls.setEnabled.length, 0, 'another writer row is never disabled');
+  assert.deepEqual(calls.remove, [], 'another writer row is never removed');
+  assert.equal(calls.watch.length, 3, 'initial list, fresh ownership check, cleanup re-read');
+  const listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers.map((server) => [server.serverName, server.enabled]), [['paused', false]]);
+});
+
+test('importing a disabled server keeps the official row disabled and removes plugin state', async () => {
+  const { connectors, calls } = fakeConnectors();
   const { ctx, tools, loaderCalls } = fakeCtx({ connectors });
   apply(ctx, {});
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -1901,15 +2065,7 @@ test('importToConnector rejects malformed server names with invalid-args fields'
 test('a failed disable step rolls back the official row and keeps plugin state', async () => {
   const events = [];
   const switchError = Object.assign(new Error('switch did not take effect'), { code: 'connectors/refused' });
-  const { connectors, calls } = fakeConnectors({
-    events,
-    lists: [
-      { available: true, revision: 'rev-1', servers: [] },
-      { available: true, revision: 'rev-2', servers: [] },
-      { available: true, revision: 'rev-3', servers: [{ id: 'mcp-server-paused', name: 'paused' }] },
-    ],
-    setEnabledError: switchError,
-  });
+  const { connectors, calls } = fakeConnectors({ events, setEnabledError: switchError });
   const { ctx, tools, loaderCalls } = fakeCtx({ connectors, events });
   apply(ctx, {});
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -1930,7 +2086,7 @@ test('a failed disable step rolls back the official row and keeps plugin state',
   );
   assert.equal(calls.watch.length, 3, 'initial list, fresh revision for disable, latest revision for rollback');
   assert.deepEqual(calls.setEnabled, [{ id: 'mcp-server-paused', enabled: false, revision: 'rev-2' }]);
-  assert.deepEqual(calls.remove, [{ id: 'mcp-server-paused', revision: 'rev-3' }]);
+  assert.deepEqual(calls.remove, [{ id: 'mcp-server-paused', revision: 'rev-2' }]);
   assert.deepEqual(normalizeMcpEvents(events), ['loader:create:msm-mcp-paused', 'loader:remove:msm-mcp-paused', 'saveServer']);
   assert.deepEqual(loaderCalls.map((call) => call.op), ['create', 'remove'], 'the disabled server is not remounted');
   const listed = await byName.get('manager_mcp_list').execute({});
@@ -1940,15 +2096,7 @@ test('a failed disable step rolls back the official row and keeps plugin state',
 test('a failed rollback warns and still reports the original import failure', async () => {
   const switchError = Object.assign(new Error('switch did not take effect'), { code: 'connectors/conflict' });
   const rollbackError = new Error('rollback refused');
-  const { connectors, calls } = fakeConnectors({
-    lists: [
-      { available: true, revision: 'rev-1', servers: [] },
-      { available: true, revision: 'rev-2', servers: [] },
-      { available: true, revision: 'rev-3', servers: [{ id: 'mcp-server-stuck', name: 'stuck' }] },
-    ],
-    setEnabledError: switchError,
-    removeError: rollbackError,
-  });
+  const { connectors, calls } = fakeConnectors({ setEnabledError: switchError, removeError: rollbackError });
   const { ctx, tools, warnings } = fakeCtx({ connectors });
   apply(ctx, {});
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -1966,7 +2114,7 @@ test('a failed rollback warns and still reports the original import failure', as
       return true;
     },
   );
-  assert.deepEqual(calls.remove, [{ id: 'mcp-server-stuck', revision: 'rev-3' }]);
+  assert.deepEqual(calls.remove, [{ id: 'mcp-server-stuck', revision: 'rev-2' }]);
   assert.ok(
     warnings.some((message) => String(message).includes('rollback of official connector "stuck" failed')),
     'the failed rollback is reported in the error and logged',
@@ -2011,10 +2159,13 @@ test('a failed old mount unmount aborts the import and keeps the mount tracked',
 test('a pre-existing official row that rejects the import is never removed as a leftover', async () => {
   const refusal = Object.assign(new Error('the server cannot be saved: name-taken'), { code: 'connectors/refused' });
   const { connectors, calls } = fakeConnectors({
-    lists: [
-      { available: true, revision: 'rev-1', servers: [{ id: 'mcp-server-taken', name: 'taken' }] },
-      { available: true, revision: 'rev-1', servers: [{ id: 'mcp-server-taken', name: 'taken' }] },
-    ],
+    servers: [{
+      id: 'mcp-server-taken',
+      name: 'taken',
+      state: 'on',
+      inherited: false,
+      raw: { serverName: 'taken', transport: 'stdio', command: 'other', args: [], env: {} },
+    }],
     saveError: refusal,
   });
   const { ctx, tools, loaderCalls } = fakeCtx({ connectors });
@@ -2038,14 +2189,7 @@ test('a pre-existing official row that rejects the import is never removed as a 
 test('a failed save cleans up a partially written official row before restoring the mount', async () => {
   const events = [];
   const refusal = Object.assign(new Error('credential write failed'), { code: 'connectors/refused' });
-  const { connectors, calls } = fakeConnectors({
-    events,
-    lists: [
-      { available: true, revision: 'rev-1', servers: [] },
-      { available: true, revision: 'rev-2', servers: [{ id: 'mcp-server-partial', name: 'partial' }] },
-    ],
-    saveError: refusal,
-  });
+  const { connectors, calls } = fakeConnectors({ events, saveWriteThenError: true, saveError: refusal });
   const { ctx, tools, loaderCalls } = fakeCtx({ connectors, events });
   apply(ctx, {});
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -2074,13 +2218,7 @@ test('a conflict rejection never removes a row created by another writer', async
   const conflict = Object.assign(new Error('the server rows changed; read the servers again'), {
     code: 'connectors/conflict',
   });
-  const { connectors, calls } = fakeConnectors({
-    lists: [
-      { available: true, revision: 'rev-1', servers: [] },
-      { available: true, revision: 'rev-2', servers: [{ id: 'mcp-server-race', name: 'race' }] },
-    ],
-    saveError: conflict,
-  });
+  const { connectors, calls } = fakeConnectors({ saveError: conflict });
   const { ctx, tools, loaderCalls } = fakeCtx({ connectors });
   apply(ctx, {});
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -2100,33 +2238,61 @@ test('a conflict rejection never removes a row created by another writer', async
   assert.deepEqual(listed.servers.map((server) => server.serverName), ['race']);
 });
 
-test('a leftover row matched by name is removed by its own row id', async () => {
+test('a same-name row without exact ownership is preserved and reported', async () => {
   const refusal = Object.assign(new Error('credential write failed'), { code: 'connectors/refused' });
-  const { connectors, calls } = fakeConnectors({
-    lists: [
-      { available: true, revision: 'rev-1', servers: [] },
-      { available: true, revision: 'rev-2', servers: [{ id: 'mcp-server-custom-id', name: 'named' }] },
-    ],
-    saveError: refusal,
-  });
-  const { ctx, tools } = fakeCtx({ connectors });
-  apply(ctx, {});
-  const byName = new Map(tools.map((tool) => [tool.name, tool]));
-  await byName.get('manager_mcp_add').execute({ serverName: 'named', transport: 'stdio', command: 'cmd' });
-  await assert.rejects(
-    byName.get('manager_mcp_import_to_connector').execute({ serverName: 'named' }),
-    (error) => error.code === 'refused' && error.message === 'credential write failed',
-  );
-  assert.deepEqual(calls.remove, [{ id: 'mcp-server-custom-id', revision: 'rev-2' }]);
+  const cases = [
+    {
+      label: 'non-standard row id',
+      serverName: 'namedA',
+      row: {
+        id: 'mcp-server-custom-id',
+        name: 'namedA',
+        state: 'on',
+        inherited: false,
+        raw: { serverName: 'namedA', transport: 'stdio', command: 'cmd', args: [], env: {} },
+      },
+    },
+    {
+      label: 'changed env field',
+      serverName: 'namedB',
+      row: {
+        id: 'mcp-server-namedB',
+        name: 'namedB',
+        state: 'on',
+        inherited: false,
+        raw: { serverName: 'namedB', transport: 'stdio', command: 'cmd', args: [], env: { EXTRA: 'x' } },
+      },
+    },
+  ];
+  for (const { label, serverName, row } of cases) {
+    const { connectors, calls } = fakeConnectors({
+      lists: [
+        { available: true, revision: 'rev-1', servers: [] },
+        { available: true, revision: 'rev-2', servers: [row] },
+      ],
+      saveError: refusal,
+    });
+    const { ctx, tools, warnings } = fakeCtx({ connectors });
+    apply(ctx, {});
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    await byName.get('manager_mcp_add').execute({ serverName, transport: 'stdio', command: 'cmd' });
+    await assert.rejects(
+      byName.get('manager_mcp_import_to_connector').execute({ serverName }),
+      (error) => error.code === 'refused' && error.message === 'credential write failed',
+      label,
+    );
+    assert.deepEqual(calls.remove, [], `${label}: removeServer must not run`);
+    assert.ok(
+      warnings.some((message) => String(message).includes('no longer matches the imported entry; skipping cleanup')),
+      `${label}: unsafe deletion is reported as skipped`,
+    );
+  }
 });
 
 test('a leftover official row that cannot be cleaned is named in the error and the old mount stays off', async () => {
   const refusal = Object.assign(new Error('credential write failed'), { code: 'connectors/refused' });
   const { connectors, calls } = fakeConnectors({
-    lists: [
-      { available: true, revision: 'rev-1', servers: [] },
-      { available: true, revision: 'rev-2', servers: [{ id: 'mcp-server-leftover', name: 'leftover' }] },
-    ],
+    saveWriteThenError: true,
     saveError: refusal,
     removeError: new Error('cleanup refused'),
   });
