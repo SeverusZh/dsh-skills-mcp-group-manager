@@ -9,8 +9,8 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-const NETWORK_FAILURE = /\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNABORTED|ESOCKETTIMEDOUT|FETCH_ERROR|timeout|timed out|socket hang up|network request|network unavailable|TLS handshake|TLS certificate|certificate verification|internal server error|service unavailable|bad gateway|gateway timeout|unauthorized|forbidden)\b/i;
-const ERROR_CONFLICT = new RegExp(`${NETWORK_FAILURE.source}|\\bHTTP\\s+(?:401|403|5\\d\\d)\\b|\\bUpstream HTTP\\s+(?:401|403|5\\d\\d)\\b|\\bE(?:401|403|5\\d\\d)\\b|\\b(?:401|403)\\s+(?:Unauthorized|Forbidden)\\b|\\b5\\d\\d\\s+(?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\\b|\\bstatus(?:Code)?\\b\\s*[:=]?\\s*(?:401|403|5\\d\\d)\\b`, 'i');
+const NETWORK_FAILURE = /\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNABORTED|ESOCKETTIMEDOUT|FETCH_ERROR|timeout|timed out|socket hang up|network request|network unavailable|TLS handshake|TLS certificate|certificate verification|internal server error|service unavailable|bad gateway|gateway timeout|unauthorized|forbidden|proxy error|upstream failed|upstream error)\b/i;
+const ERROR_CONFLICT = new RegExp(`${NETWORK_FAILURE.source}|\\bHTTP\\s+(?:401|403|429|5\\d\\d)\\b|\\bUpstream HTTP\\s+(?:401|403|429|5\\d\\d)\\b|\\bE(?:401|403|429|5\\d\\d|AUTH)\\b|\\b(?:401|403|429)\\s+(?:[A-Z][A-Za-z]+(?:\\s+[A-Za-z]+)*)\\b|\\b5\\d\\d\\s*[-:]?\\s*(?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout|Proxy Error|upstream failed)\\b|\\b(?:401|403|429|5\\d\\d)\\s*-\\s*[A-Za-z]|\\btoo many requests\\b|\\bauthentication (?:failed|required)\\b|\\bunable to authenticate\\b|\\bbad credentials\\b|\\b(?:access token|token) (?:expired|revoked)\\b|\\bstatus(?:Code)?\\b\\s*[:=]?\\s*(?:401|403|429|5\\d\\d)\\b`, 'i');
 /** Remove credentials from a diagnostic snippet. */
 function sanitize(text) {
   return String(text)
@@ -54,6 +54,24 @@ function statusFieldConflicts(value) {
   }
   return false;
 }
+function anyConflictValue(value, depth = 0) {
+  if (depth > 6) return true;
+  if (typeof value === 'string') return ERROR_CONFLICT.test(value);
+  if (Array.isArray(value)) return value.some((item) => anyConflictValue(item, depth + 1));
+  if (!isPlainRecord(value)) return false;
+  for (const [key, inner] of Object.entries(value)) {
+    if (key === 'status' || key === 'statusCode') {
+      if (statusFieldConflicts(inner)) return true;
+      continue;
+    }
+    if (key === 'code') {
+      if (inner !== 'E404') return true;
+      continue;
+    }
+    if (anyConflictValue(inner, depth + 1)) return true;
+  }
+  return false;
+}
 function recordConflicts(record) {
   if (!isPlainRecord(record)) return true;
   for (const [key, value] of Object.entries(record)) {
@@ -62,7 +80,7 @@ function recordConflicts(record) {
       if (statusFieldConflicts(value)) return true;
       continue;
     }
-    if (typeof value === 'string' && ERROR_CONFLICT.test(value)) return true;
+    if (anyConflictValue(value)) return true;
   }
   return false;
 }
@@ -73,16 +91,18 @@ function errorObjectConflicts(error) {
 }
 function valueConflicts(value) {
   if (!isPlainRecord(value)) return true;
-  if ('status' in value && statusFieldConflicts(value.status)) return true;
-  if ('statusCode' in value && statusFieldConflicts(value.statusCode)) return true;
   if (value.code !== undefined && value.code !== 'E404') return true;
   return recordConflicts(value);
+}
+function noticeEscalates(line) {
+  if (!/^npm notice\b/.test(line.trim())) return false;
+  return /\b(?:401|403|429|5\d\d|expired|revoked|forbidden|unauthorized|too many requests|proxy error|upstream failed|authentication)\b/i.test(line);
 }
 function conflictTextLine(line) {
   const trimmed = line.trim();
   if (trimmed === '') return false;
-  if (/^npm error A complete log of this run can be found in: /.test(trimmed)) return false;
-  if (/^npm notice\b/.test(trimmed)) return false;
+  if (NPM_ERROR_LOG_LINE.test(trimmed)) return false;
+  if (/^npm notice\b/.test(trimmed)) return noticeEscalates(trimmed);
   return ERROR_CONFLICT.test(trimmed);
 }
 function textHasConflict(text) {
@@ -112,6 +132,7 @@ export function classifyNpmView({ status, stdout = '', stderr = '', expectedVers
   const combined = `${stdout}\n${stderr}`;
   const fail = (detail) => new Error(`${npmFailureMessage(status, label, detail)}: ${sanitize(combined)}`);
   if (status === 0) {
+    if (textHasConflict(stderr) || textHasConflict(stdout)) throw fail('npm view reported a conflicting error');
     if (outParsed.kind !== 'json') throw new Error(`npm view returned an unexpected result for ${label}: ${sanitize(stdout || stderr)}`);
     let got = outParsed.value;
     if (Array.isArray(got)) got = got.length === 1 && typeof got[0] === 'string' ? got[0] : undefined;
@@ -126,6 +147,13 @@ export function classifyNpmView({ status, stdout = '', stderr = '', expectedVers
     const value = parsed.value;
     if (!isPlainRecord(value) || !isPlainRecord(value.error)) throw fail('unexpected JSON from npm view');
     if (valueConflicts(value) || errorObjectConflicts(value.error)) throw fail('npm view reported a different error');
+    for (const field of ['summary', 'detail', 'message']) {
+      const text = value.error[field];
+      if (typeof text === 'string' && text.includes('version ') && /No match found for version\s+\S+/.test(text)) {
+        const named = text.match(/No match found for version\s+(\S+)/)[1].replace(/[.,;:]$/, '');
+        if (named !== expectedVersion) throw fail('npm view not-found response names another version');
+      }
+    }
     jsonNotFound = true;
   }
   let textNotFound = false;
@@ -139,6 +167,9 @@ export function classifyNpmView({ status, stdout = '', stderr = '', expectedVers
       if (NPM_ERROR_LOG_LINE.test(line)) continue;
       if (!/^npm error\b/.test(line)) throw fail('unrecognized npm view output');
       if (!NPM_ERROR_E404.some((pattern) => pattern.test(line))) throw fail('npm view reported another error');
+      const versionMatch = line.match(/No match found for version\s+(\S+)$/);
+      if (versionMatch !== null && versionMatch[1] !== expectedVersion) throw fail('npm view not-found response names another version');
+      if (/^npm error 404 Not Found - GET /.test(line) && !/- Not found$/.test(line)) throw fail('npm view reported a different error');
       textNotFound = true;
     }
   }
@@ -161,6 +192,7 @@ export function classifyGhView({ status, stdout = '', stderr = '', expectedPrere
   const combined = `${stdout}\n${stderr}`;
   const fail = (detail) => new Error(`could not determine whether release ${tag} already exists (gh release view exit ${status})${detail === undefined ? '' : `: ${detail}`}: ${sanitize(combined)}`);
   if (status === 0) {
+    if (textHasConflict(stderr) || textHasConflict(stdout)) throw fail('gh release view reported a conflicting error');
     if (outParsed.kind === 'bad-json') throw new Error(`gh release view returned invalid JSON for ${tag}: ${sanitize(stdout || stderr)}`);
     if (outParsed.kind !== 'json' || !isPlainRecord(outParsed.value)) throw new Error(`gh release view returned unexpected metadata for ${tag}: ${sanitize(stdout || stderr)}`);
     const { isDraft, isPrerelease } = outParsed.value;

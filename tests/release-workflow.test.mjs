@@ -190,6 +190,30 @@ if [ "$1" = "view" ]; then
       printf 'npm error A complete log of this run can be found in: /tmp/ci/.npm/_logs/2026-12-30T07_48_45_404Z-debug-0.log\\n' >&2
       exit 1
       ;;
+    eauth-e404)
+      printf '%s\\n' '{"error":{"code":"E404","summary":"Not Found - GET http://127.0.0.1:1/pkg - npm error code EAUTH: Unable to authenticate"}}'
+      exit 1
+      ;;
+    auth-required-e404)
+      printf '%s\\n' '{"error":{"code":"E404","summary":"Not Found - GET http://127.0.0.1:1/pkg - 401 - Authentication required"}}'
+      exit 1
+      ;;
+    rate429-e404)
+      printf '%s\\n' '{"error":{"code":"E404","summary":"Not Found - GET http://127.0.0.1:1/pkg - HTTP 429 Too Many Requests"}}'
+      exit 1
+      ;;
+    upstream500-e404)
+      printf '%s\\n' '{"error":{"code":"E404","summary":"Not Found - GET http://127.0.0.1:1/pkg - 500 - upstream failed"}}'
+      exit 1
+      ;;
+    proxy502-e404)
+      printf '%s\\n' '{"error":{"code":"E404","summary":"Not Found - GET http://127.0.0.1:1/pkg - 502 Proxy Error"}}'
+      exit 1
+      ;;
+    wrongversion-e404)
+      printf '%s\\n' '{"error":{"code":"E404","summary":"Not Found - GET http://127.0.0.1:1/pkg - No match found for version 0.5.500"}}'
+      exit 1
+      ;;
     timeout-404)
       printf 'npm error code E404\\nnpm error 404 request timed out\\n' >&2
       exit 1
@@ -401,6 +425,51 @@ test('npm view classifier accepts only unambiguous E404 and ignores log-path mil
     assert.deepEqual(classifyNpmView({ status: 1, stdout, stderr, ...expected }), { decision: 'missing' }, `millis ${millis}`);
   }
 });
+test('npm view classifier fails closed on real npm 12 E404 bodies carrying authentication, rate-limit, proxy, and version mismatches', () => {
+  const expected = { expectedVersion: BASE_VERSION, packageName: PACKAGE_NAME };
+  const detail = "The requested resource 'dsh-skills-mcp-group-manager@0.5.6-beta.0' could not be found or you do not have permission to access it.\n\nNote that you can also install from a\ntarball, folder, http url, or git url.";
+  const conflictSummaries = [
+    'Not Found - GET http://127.0.0.1:1/dsh-skills-mcp-group-manager - Upstream HTTP 403 Forbidden',
+    'Not Found - GET http://127.0.0.1:1/dsh-skills-mcp-group-manager - HTTP 429 Too Many Requests',
+    'Not Found - GET http://127.0.0.1:1/dsh-skills-mcp-group-manager - 500 - upstream failed',
+    'Not Found - GET http://127.0.0.1:1/dsh-skills-mcp-group-manager - npm error code EAUTH: Unable to authenticate',
+    'Not Found - GET http://127.0.0.1:1/dsh-skills-mcp-group-manager - No match found for version 0.5.500',
+    'Not Found - GET http://127.0.0.1:1/dsh-skills-mcp-group-manager - HTTP 401 Bad credentials',
+    'Not Found - GET http://127.0.0.1:1/dsh-skills-mcp-group-manager - 401 - Authentication required',
+    'Not Found - GET http://127.0.0.1:1/dsh-skills-mcp-group-manager - 502 Proxy Error',
+    'Not Found - GET http://127.0.0.1:1/dsh-skills-mcp-group-manager - ECONNRESET',
+  ];
+  for (const summary of conflictSummaries) {
+    const body = JSON.stringify({ error: { code: 'E404', summary, detail } });
+    assert.throws(
+      () => classifyNpmView({ status: 1, stdout: body, stderr: '', ...expected }),
+      (error) => /could not determine whether dsh-skills-mcp-group-manager@0\.5\.6-beta\.0 already exists/.test(error.message),
+      summary,
+    );
+  }
+  const exact = JSON.stringify({ error: { code: 'E404', summary: 'No match found for version 0.5.6-beta.0', detail } });
+  assert.deepEqual(classifyNpmView({ status: 1, stdout: exact, stderr: '', ...expected }), { decision: 'missing' });
+  assert.deepEqual(classifyNpmView({ status: 1, stdout: '', stderr: 'npm error code E404\nnpm error 404 No match found for version 0.5.6-beta.0\n', ...expected }), { decision: 'missing' });
+  for (const [label, stdout, stderr] of [
+    ['wrong version json', JSON.stringify({ error: { code: 'E404', summary: 'No match found for version 0.5.500' } }), ''],
+    ['wrong version text', '', 'npm error 404 No match found for version 0.5.500\n'],
+    ['notice 403', exact, 'npm notice HTTP 403 Forbidden\n'],
+    ['notice token expired', exact, 'npm notice Access token expired or revoked. Please try logging in again.\n'],
+    ['nested cause reset', JSON.stringify({ error: { code: 'E404', cause: { code: 'ECONNRESET' } } }), ''],
+    ['nested status 403', JSON.stringify({ error: { code: 'E404', detail: { statusCode: 403 } } }), ''],
+    ['nested status 500 summary', JSON.stringify({ error: { code: 'E404', summary: '500 - upstream failed' } }), ''],
+    ['429 json', JSON.stringify({ error: { code: 'E404', summary: 'HTTP 429 Too Many Requests' } }), ''],
+    ['e404 with conflicting success', `["${BASE_VERSION}"]`, 'npm error code ECONNRESET\n'],
+    ['exists with conflicting stderr', `["${BASE_VERSION}"]`, 'npm error code ECONNRESET\n'],
+    ['not found suffix with 500', '', 'npm error 404 Not Found - GET https://registry.npmjs.org/pkg - Upstream HTTP 500\n'],
+  ]) {
+    assert.throws(
+      () => classifyNpmView({ status: 1, stdout, stderr, ...expected }),
+      (error) => /could not determine whether dsh-skills-mcp-group-manager@0\.5\.6-beta\.0 already exists/.test(error.message),
+      label,
+    );
+  }
+});
 test('npm view classifier fails closed on every other error or mixed response', () => {
   const expected = { expectedVersion: BASE_VERSION, packageName: PACKAGE_NAME };
   const e404Json = '{"error":{"code":"E404","summary":"Not Found"}}';
@@ -526,6 +595,30 @@ test('GitHub release classifier fails closed on API errors, drafts, and wrong pr
     /existing release v1\.2\.3 has isPrerelease=true, expected false/,
   );
 });
+test('npm view classifier rejects a success value accompanied by a conflicting stderr line', () => {
+  assert.throws(
+    () => classifyNpmView({
+      status: 0,
+      stdout: `["${BASE_VERSION}"]\n`,
+      stderr: 'npm error code ECONNRESET\n',
+      expectedVersion: BASE_VERSION,
+      packageName: PACKAGE_NAME,
+    }),
+    /could not determine whether dsh-skills-mcp-group-manager@0\.5\.6-beta\.0 already exists/,
+  );
+});
+test('GitHub release classifier rejects contradiction in an otherwise successful response', () => {
+  assert.throws(
+    () => classifyGhView({
+      status: 0,
+      stdout: '{"isDraft":false,"isPrerelease":true}\n',
+      stderr: 'HTTP 500: Internal Server Error\n',
+      expectedPrerelease: true,
+      tag: `v${BASE_VERSION}`,
+    }),
+    /could not determine whether release v0\.5\.6-beta\.0 already exists|could not determine/,
+  );
+});
 test('release workflow verify supports stable X.Y.Z and beta X.Y.Z-beta.N with strict channel routing', async () => {
   const cases = [
     ['0.5.6', 'latest', '', 'false'],
@@ -638,6 +731,12 @@ test('npm query failures fail the plan step with zero publish and create calls',
     'log-path-only',
     'timeout-404',
     'mixed-500-404',
+    'eauth-e404',
+    'auth-required-e404',
+    'rate429-e404',
+    'upstream500-e404',
+    'proxy502-e404',
+    'wrongversion-e404',
   ];
   for (const npmMode of failures) {
     const result = await runRelease({ version: BASE_VERSION, npm: npmMode, gh: 'missing-404-release' });

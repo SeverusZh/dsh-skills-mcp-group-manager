@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -491,4 +492,143 @@ test('#18 credential references stay protected on conflict and only owned unused
     assert.equal(host.credentialsCalls.includes(ref), !shared);
     if (!shared) assert.deepEqual(host.credentialsCalls, [ref]);
   }
+});
+const SOURCE_BASE = { transport: 'stdio', command: 'cmd', args: [], env: {}, addedByUser: true };
+const fingerprintOf = (s) => JSON.stringify({ serverName: s.serverName, transport: s.transport, command: s.command ?? null, args: [...(s.args ?? [])], env: Object.entries(s.env ?? {}).sort(([a], [b]) => a.localeCompare(b)), url: s.url ?? null, enabled: s.enabled, addedByUser: s.addedByUser, instanceId: s.instanceId ?? null });
+function sourceDigestOf(s) { return createHash('sha256').update(fingerprintOf(s)).digest('hex'); }
+function recoveryRecord(serverName, source, phase) {
+  return {
+    attemptId: `recover-${serverName}`, serverName, sourceDigest: sourceDigestOf(source), rowId: rowId(serverName), expectedRaw: rawStdio(serverName),
+    expectedRawHash: createHash('sha256').update(JSON.stringify(rawStdio(serverName))).digest('hex'), preexistingRefs: [], phase,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:01.000Z',
+  };
+}
+test('#1 recovery re-reads journal and state under the exclusive lock and abandons a completed import', async () => {
+  for (const mode of ['journal-gone', 'source-committed']) {
+    const name = `recover${mode === 'journal-gone' ? 'gone' : 'src'}`;
+    await freshHome(name);
+    const id = rowId(name);
+    const source = { ...SOURCE_BASE, serverName: name, instanceId: `id-${name}`, enabled: true };
+    await writeState(stateHome, [source]);
+    await writeJournal(stateHome, [recoveryRecord(name, source, 'official-created')]);
+    const credentialsCalls = [];
+    let mutated = false;
+    const hooked = createFakeEditor({
+      rows: [{ id, config: rawStdio(name) }],
+      beforeExclusive: async () => {
+        if (mutated) return;
+        mutated = true;
+        if (mode === 'journal-gone') {
+          await rm(join(stateHome, 'mcp-skill-manager', 'import-journal.json'), { force: true });
+          await writeState(stateHome, []);
+        } else {
+          await writeState(stateHome, []);
+        }
+      },
+    });
+    const second = hostFor({ editor: hooked, connectors: createFakeConnectors({ editor: hooked }).connectors, credentials: { async unset(ref) { credentialsCalls.push(ref); } } });
+    await waitUntil(async () => (await journal()).length === 0, `recovery cleaned ${mode}`, 2000);
+    await delay(30);
+    assert.ok(mutated, `${mode}: recovery acquired the lock`);
+    assert.ok(hooked.debug.rows().some((r) => r.id === id), `${mode}: completed official row is preserved`);
+    assert.deepEqual(credentialsCalls, [], `${mode}: no credential release for another host's committed import`);
+    assert.deepEqual(hooked.debug.overrides(), []);
+    await second.dispose();
+  }
+});
+test('#2 rollback preserves preexisting credential templates and locally referenced values', async () => {
+  const name = 'rollboxtemplate';
+  const id = rowId(name);
+  await freshHome(name);
+  const sibling = { ...SOURCE_BASE, serverName: 'sibling', instanceId: 'id-sibling', enabled: false, env: { LEGACY: '${credential:MCP_ROLLBACK_EXISTING}', OWN: '${credential:MCP_SIBLING_ENV_OWN}' } };
+  const rollback = { ...SOURCE_BASE, serverName: name, instanceId: 'id-roll', enabled: true, env: { LEGACY: '${credential:MCP_ROLLBACK_EXISTING}', ITEM: 'W5_SECRET_VALUE' } };
+  await writeState(stateHome, [sibling, rollback]);
+  const editor = createFakeEditor();
+  let host;
+  const { connectors } = createFakeConnectors({ editor, afterSaveWrite: async () => replaceDuring(host, name) });
+  host = hostFor({ connectors, editor });
+  await assert.rejects(host.call('manager_mcp_import_to_connector', { serverName: name }), (e) => e.code === 'conflict');
+  assert.equal(editor.debug.rows().some((r) => r.id === id), false);
+  assert.deepEqual(host.credentialsCalls, ['MCP_ROLLBOXTEMPLATE_ENV_ITEM'], 'only the newly created unused credential is released');
+  assert.equal(host.credentialsCalls.includes('MCP_ROLLBACK_EXISTING'), false);
+  assert.equal(host.credentialsCalls.includes('MCP_SIBLING_ENV_OWN'), false);
+});
+test('#2b rollback preserves a template that resolves before the import even without a local source', async () => {
+  const name = 'rollbackexisting';
+  await freshHome(name);
+  const source = { ...SOURCE_BASE, serverName: name, instanceId: 'id-existing', enabled: true, env: { KEEP: '${credential:MCP_TEMPLATE_KEEP}', ITEM: 'W5_SECRET_VALUE' } };
+  await writeState(stateHome, [source]);
+  const editor = createFakeEditor();
+  let host;
+  const { connectors } = createFakeConnectors({ editor, afterSaveWrite: async () => replaceDuring(host, name) });
+  host = hostFor({
+    connectors,
+    editor,
+    credentials: {
+      async describe(ref) { return ref === 'MCP_TEMPLATE_KEEP' ? { configured: true, source: 'file', writable: true } : { configured: false, writable: true }; },
+      async unset(ref) { host.credentialsCalls.push(ref); },
+    },
+  });
+  await assert.rejects(host.call('manager_mcp_import_to_connector', { serverName: name }), (e) => e.code === 'conflict');
+  assert.deepEqual(host.credentialsCalls, ['MCP_ROLLBACKEXISTING_ENV_ITEM']);
+});
+test('#B1 enabled commit rejects any external override, including same-id config and disabled:false shields', async () => {
+  for (const variant of ['masked-config', 'disabled-false', 'extra-disabled']) {
+    const name = `shield${variant.replace(/[^a-z]/g, '')}`;
+    await freshHome(name);
+    const id = rowId(name);
+    const second = createFakeEditor();
+    const { connectors } = createFakeConnectors({
+      editor: second,
+      afterSaveWrite: () => {
+        if (variant === 'masked-config') {
+          second.debug.externalEditConfig(id, (c) => ({ ...c, args: [...c.args, 'external'] }));
+          second.debug.externalAddOverride({ id, config: { ...rawStdio(name), args: ['--flag'] } });
+        } else if (variant === 'disabled-false') second.debug.externalAddOverride({ id, disabled: false });
+        else second.debug.externalAddOverride({ id, disabled: true });
+      },
+    });
+    const host = hostFor({ connectors, editor: second });
+    await addSource(host, name, { args: ['--flag'] });
+    await assert.rejects(host.call('manager_mcp_import_to_connector', { serverName: name }), (e) => e.code === 'conflict', variant);
+    assert.ok(second.debug.rows().some((r) => r.id === id), `${variant}: official insert stays`);
+    assert.ok((await diskState()).mcp.some((m) => m.serverName === name), `${variant}: local source stays`);
+    assert.equal(host.credentialsCalls.length, 0, variant);
+  }
+});
+test('#B2 import journal stores only a source digest and credential references, never plain env values', async () => {
+  const name = 'journalsecret';
+  const secret = 'W5_ONLY_PLAIN_SECRET_VALUE';
+  await freshHome(name);
+  let captured;
+  const editor = createFakeEditor();
+  const { connectors } = createFakeConnectors({
+    editor,
+    beforeSave: async () => {
+      captured = await journal();
+      assert.equal(captured.length, 1);
+      assert.equal(captured[0].phase, 'prepared');
+    },
+  });
+  const host = hostFor({ connectors, editor });
+  await addSource(host, name, { env: { API_KEY: secret, TEMPLATE: '${credential:EXISTING_KEY}' } });
+  assert.deepEqual(await host.call('manager_mcp_import_to_connector', { serverName: name }), { serverName: name });
+  const raw = JSON.stringify(captured);
+  assert.equal(raw.includes(secret), false, 'no plain env value in the import journal');
+  assert.match(captured[0].sourceDigest, /^[a-f0-9]{64}$/);
+  assert.equal('sourceFingerprint' in captured[0], false);
+  assert.deepEqual(captured[0].preexistingRefs, ['EXISTING_KEY']);
+  const stat = await fsp.stat(join(stateHome, 'mcp-skill-manager', 'import-journal.json'));
+  assert.equal(stat.mode & 0o077, 0, 'journal is owner-only');
+  await freshHome('journaldigestrecover');
+  const source = { ...SOURCE_BASE, serverName: name, instanceId: 'id-journal', enabled: true, env: { API_KEY: secret } };
+  await writeState(stateHome, [source]);
+  const record = { ...captured[0], serverName: name, sourceDigest: sourceDigestOf(source), rowId: rowId(name), expectedRaw: rawStdio(name), phase: 'official-created' };
+  await writeJournal(stateHome, [record]);
+  const recoveryEditor = createFakeEditor({ rows: [{ id: rowId(name), config: rawStdio(name) }] });
+  const recoveryHost = hostFor({ editor: recoveryEditor, connectors: createFakeConnectors({ editor: recoveryEditor }).connectors });
+  await waitUntil(async () => (await journal()).length === 0, 'digest recovery', 2000);
+  assert.equal(recoveryEditor.debug.rows().some((r) => r.id === rowId(name)), false);
+  assert.ok((await diskState()).mcp.some((m) => m.serverName === name));
+  await recoveryHost.dispose();
 });
