@@ -22,7 +22,8 @@
   ],
   "scripts": {
     "postuninstall": "node scripts/cleanup.mjs",
-    "test": "node --test"
+    "test": "node --test tests/client-logic.test.mjs tests/client.test.mjs tests/errors.test.mjs tests/generation-race.test.mjs tests/host-apply.test.mjs tests/host-imports.test.mjs tests/host.test.mjs tests/import-transaction.test.mjs tests/package-compat.test.mjs tests/package-name.test.mjs tests/probe-agent-plane.test.mjs tests/probe-plugin-load.test.mjs tests/probe-real-tools-registry.test.mjs tests/probe-tool-schemas.test.mjs tests/probe-unload.test.mjs tests/probe-workspace-registry.test.mjs tests/release-workflow.test.mjs tests/restrict-reentrancy.test.mjs tests/store-generation.test.mjs tests/store.test.mjs tests/tool-output-schema.test.mjs",
+    "test:host-race": "node tests/host-race/run.mjs"
   },
   "license": "MIT",
   "keywords": [

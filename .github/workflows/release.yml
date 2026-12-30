@@ -69,6 +69,7 @@ jobs:
         id: plan
         env:
           PRERELEASE: ${{ steps.release.outputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           NAME=$(node -p "require('./package.json').name")
           VERSION=$(node -p "require('./package.json').version")

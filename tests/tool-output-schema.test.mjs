@@ -16,6 +16,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { apply } from '../lib/index.js';
+import { createFakeEditor } from './helpers/fake-editor.mjs';
+import { createFakeConnectors } from './helpers/fake-connectors.mjs';
 
 /** Minimal fake ctx capturing every registration the host half performs. */
 function fakeCtx(options = {}) {
@@ -52,7 +54,12 @@ function fakeCtx(options = {}) {
     },
     on() { return () => {}; },
     effect() { return () => {}; },
-    get(key) { return key === 'connectors' ? options.connectors : undefined; },
+    get(key) {
+      if (key === 'connectors') return options.connectors;
+      if (key === 'configEditor') return options.configEditor;
+      if (key === 'credentials') return options.credentials;
+      return undefined;
+    },
     plugin() { throw new Error('ctx.plugin should not be called in this test'); },
   };
   return { ctx, tools, mounted };
@@ -91,18 +98,10 @@ test('mutation tools echo the affected entity and match their output schemas', a
   const previousHome = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
   try {
-    const saved = [];
-    const connectors = {
-      async *watchServers() {
-        yield { available: true, revision: 'rev-1', servers: [] };
-      },
-      async saveServer(draft, revision) {
-        saved.push({ draft, revision });
-      },
-      async setServerEnabled() {},
-      async removeServer() {},
-    };
-    const { ctx, tools, mounted } = fakeCtx({ connectors });
+    const editor = createFakeEditor();
+    const { connectors, calls } = createFakeConnectors({ editor });
+    const saved = calls.save;
+    const { ctx, tools, mounted } = fakeCtx({ connectors, configEditor: editor });
     apply(ctx, {});
     const mountedFor = (serverName) => [...mounted.keys()].filter((id) => id.startsWith(`msm-mcp-${serverName}-`));
     const byName = new Map(tools.map((tool) => [tool.name, tool]));

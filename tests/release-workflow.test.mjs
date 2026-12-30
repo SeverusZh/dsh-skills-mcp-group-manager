@@ -8,8 +8,8 @@ import { classifyGhView, classifyNpmView } from '../scripts/release-plan.mjs';
 const workflowPath = new URL('../.github/workflows/release.yml', import.meta.url);
 const workflow = await readFile(workflowPath, 'utf8');
 const planSource = await readFile(new URL('../scripts/release-plan.mjs', import.meta.url), 'utf8');
-function extractRunStep(name) {
-  const lines = workflow.split('\n');
+function extractRunStep(name, source = workflow) {
+  const lines = source.split('\n');
   const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
   assert.notEqual(start, -1, `step ${name} exists`);
   for (let index = start + 1; index < lines.length; index += 1) {
@@ -33,8 +33,8 @@ function extractRunStep(name) {
   }
   throw new Error(`run block not found for step ${name}`);
 }
-function extractStepBlock(name) {
-  const lines = workflow.split('\n');
+function extractStepBlock(name, source = workflow) {
+  const lines = source.split('\n');
   const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
   assert.notEqual(start, -1, `step ${name} exists`);
   const block = [];
@@ -44,8 +44,32 @@ function extractStepBlock(name) {
   }
   return block;
 }
-function extractIf(name) {
-  const block = extractStepBlock(name);
+function extractStepEnv(name, source = workflow) {
+  const env = {};
+  let envIndent;
+  for (const line of extractStepBlock(name, source).slice(1)) {
+    if (/^\s*run:\s*/.test(line)) break;
+    const header = line.match(/^(\s*)env:\s*$/);
+    if (header !== null) { envIndent = header[1].length; continue; }
+    if (envIndent === undefined || line.trim() === '' || line.trim().startsWith('#')) continue;
+    if (line.match(/^\s*/)[0].length <= envIndent) { envIndent = undefined; continue; }
+    const pair = line.trim().match(/^([A-Za-z0-9_]+):\s*(.*)$/);
+    if (pair !== null) env[pair[1]] = pair[2].trim();
+  }
+  return env;
+}
+function evaluateEnv(envMap, outputs) {
+  const evaluated = {};
+  for (const [key, raw] of Object.entries(envMap)) {
+    evaluated[key] = raw
+      .replace(/\$\{\{\s*steps\.release\.outputs\.([A-Za-z0-9_]+)\s*\}\}/g, (_, name) => outputs[name] ?? '')
+      .replace(/\$\{\{\s*github\.token\s*\}\}/g, 'probe-token')
+      .replace(/\$\{\{\s*secrets\.NPM_TOKEN\s*\}\}/g, 'probe-npm-token');
+  }
+  return evaluated;
+}
+function extractIf(name, source = workflow) {
+  const block = extractStepBlock(name, source);
   const line = block.find((entry) => /^\s*if:/.test(entry));
   return line === undefined ? undefined : line.replace(/^\s*if:\s*/, '').trim();
 }
@@ -55,12 +79,50 @@ function stepRuns(condition, outputs) {
   assert.ok(match, `supported step condition: ${condition}`);
   return outputs[match[1]] === match[2];
 }
-const verifyScript = extractRunStep('Verify tag matches package version and resolve release channel');
-const planScript = extractRunStep('Plan release');
-const publishScript = extractRunStep('Publish to npm');
-const releaseScript = extractRunStep('Create GitHub Release');
-const publishIf = extractIf('Publish to npm');
-const releaseIf = extractIf('Create GitHub Release');
+function removeEnvLine(source, stepName, key) {
+  const block = extractStepBlock(stepName, source);
+  const filtered = block.filter((line) => !new RegExp(`^\\s*${key}:`).test(line));
+  assert.notEqual(filtered.length, block.length, `${stepName} has env ${key}`);
+  return source.replace(block.join('\n'), filtered.join('\n'));
+}
+function replaceEnvLine(source, stepName, key, value) {
+  const block = extractStepBlock(stepName, source);
+  const replaced = block.map((line) => {
+    const match = line.match(new RegExp(`^(\\s*)${key}:\\s*.*$`));
+    return match === null ? line : `${match[1]}${key}: ${value}`;
+  });
+  assert.notDeepEqual(replaced, block, `${stepName} has env ${key}`);
+  return source.replace(block.join('\n'), replaced.join('\n'));
+}
+function assertWorkflowStructure(source = workflow) {
+  const planEnv = extractStepEnv('Plan release', source);
+  const publishEnv = extractStepEnv('Publish to npm', source);
+  const createEnv = extractStepEnv('Create GitHub Release', source);
+  assert.equal(planEnv.GH_TOKEN, '${{ github.token }}', 'Plan release env requires GH_TOKEN: ${{ github.token }}');
+  assert.equal(planEnv.PRERELEASE, '${{ steps.release.outputs.prerelease }}', 'Plan release env requires PRERELEASE');
+  assert.equal(publishEnv.NODE_AUTH_TOKEN, '${{ secrets.NPM_TOKEN }}', 'Publish to npm env requires NODE_AUTH_TOKEN');
+  assert.equal(publishEnv.NPM_TAG, '${{ steps.release.outputs.npm_tag }}', 'Publish to npm env requires NPM_TAG');
+  assert.equal('GH_TOKEN' in publishEnv, false, 'Publish must not receive GH_TOKEN');
+  assert.equal(createEnv.GH_TOKEN, '${{ github.token }}', 'Create GitHub Release env requires GH_TOKEN');
+  assert.equal(createEnv.PRERELEASE, '${{ steps.release.outputs.prerelease }}', 'Create GitHub Release env requires PRERELEASE');
+  const secrets = new Set([...source.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]));
+  assert.deepEqual([...secrets], ['NPM_TOKEN']);
+  assert.equal(/secrets\.GITHUB_TOKEN/.test(source), false);
+  assert.ok(source.includes('@deepseek-ai/dsh@0.4.0-rc.2'));
+  assert.match(source, /id:\s*release/);
+  assert.match(source, /id:\s*plan/);
+  assert.equal(extractIf('Publish to npm', source), "steps.plan.outputs.need_publish_npm == 'true'");
+  assert.equal(extractIf('Create GitHub Release', source), "steps.plan.outputs.need_create_release == 'true'");
+  assert.ok(extractRunStep('Plan release', source).includes('node scripts/release-plan.mjs plan'));
+  assert.ok(extractRunStep('Plan release', source).includes('--write-github-output'));
+  const markers = [
+    'Verify tag matches package version and resolve release channel', 'Plan release', 'Publish to npm', 'Create GitHub Release',
+  ].map((name) => source.indexOf(`- name: ${name}`));
+  assert.ok(markers.every((index) => index >= 0));
+  assert.deepEqual([...markers].sort((a, b) => a - b), markers);
+  assert.equal(source.includes('continue-on-error'), false);
+  assert.equal(/tags:\s*\['v\*'\]/.test(source), true);
+}
 function parseOutputs(text) {
   const outputs = {};
   for (const line of text.split('\n')) {
@@ -124,6 +186,18 @@ if [ "$1" = "view" ]; then
       printf 'npm error code E500\\n' >&2
       exit 1
       ;;
+    log-path-only)
+      printf 'npm error A complete log of this run can be found in: /tmp/ci/.npm/_logs/2026-12-30T07_48_45_404Z-debug-0.log\\n' >&2
+      exit 1
+      ;;
+    timeout-404)
+      printf 'npm error code E404\\nnpm error 404 request timed out\\n' >&2
+      exit 1
+      ;;
+    mixed-500-404)
+      printf 'npm error code E404\\nnpm error 404 Not Found - GET https://registry.npmjs.org/pkg - Not found\\nnpm error Upstream HTTP 500\\n' >&2
+      exit 1
+      ;;
     invalid-json)
       printf '{"error":'
       exit 1
@@ -142,6 +216,12 @@ exit 2
 const ghStub = `#!/usr/bin/env bash
 { printf "gh"; for arg in "$@"; do printf " %s" "$arg"; done; printf "\\n"; } >> "$CALLS_FILE"
 if [ "$1" = "release" ] && [ "$2" = "view" ]; then
+  if [ -z "\${GH_TOKEN:-}" ]; then
+    printf 'MISSING\\n' >> "$GH_TOKEN_FILE"
+    printf 'HTTP 401: Bad credentials\\n' >&2
+    exit 1
+  fi
+  printf '%s\\n' "$GH_TOKEN" >> "$GH_TOKEN_FILE"
   case "$GH_VIEW_MODE" in
     exists)
       printf '{"isDraft":%s,"isPrerelease":%s}\\n' "$GH_IS_DRAFT" "$GH_IS_PRERELEASE"
@@ -195,10 +275,22 @@ async function runRelease({
   npmVersion = version,
   ghDraft = false,
   ghPrerelease = false,
+  workflowSource = workflow,
 }) {
+  const source = workflowSource;
+  const currentVerifyScript = extractRunStep('Verify tag matches package version and resolve release channel', source);
+  const currentPlanScript = extractRunStep('Plan release', source);
+  const currentPublishScript = extractRunStep('Publish to npm', source);
+  const currentReleaseScript = extractRunStep('Create GitHub Release', source);
+  const currentPublishIf = extractIf('Publish to npm', source);
+  const currentReleaseIf = extractIf('Create GitHub Release', source);
+  const planEnvMap = extractStepEnv('Plan release', source);
+  const publishEnvMap = extractStepEnv('Publish to npm', source);
+  const createEnvMap = extractStepEnv('Create GitHub Release', source);
   const root = await mkdtemp(join(tmpdir(), 'msm-release-workflow-'));
   const bin = join(root, 'bin');
   const callsFile = join(root, 'calls.log');
+  const tokenFile = join(root, 'gh-tokens.log');
   const outputFile = join(root, 'github-output');
   const tgzName = `dsh-skills-mcp-group-manager-${version}.tgz`;
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'dsh-skills-mcp-group-manager', version }), 'utf8');
@@ -207,6 +299,7 @@ async function runRelease({
   await writeFile(join(root, 'scripts', 'release-plan.mjs'), planSource, 'utf8');
   await writeFile(outputFile, '', 'utf8');
   await writeFile(callsFile, '', 'utf8');
+  await writeFile(tokenFile, '', 'utf8');
   await mkdir(bin, { recursive: true });
   await writeFile(join(bin, 'npm'), npmStub, 'utf8');
   await writeFile(join(bin, 'gh'), ghStub, 'utf8');
@@ -216,6 +309,7 @@ async function runRelease({
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
     CALLS_FILE: callsFile,
+    GH_TOKEN_FILE: tokenFile,
     GITHUB_REF_NAME: tag,
     GITHUB_OUTPUT: outputFile,
     NPM_VIEW_MODE: npm,
@@ -224,27 +318,29 @@ async function runRelease({
     GH_IS_DRAFT: String(ghDraft),
     GH_IS_PRERELEASE: String(ghPrerelease),
   };
+  delete env.GH_TOKEN;
   const run = (script, extra = {}) => spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
     cwd: root,
     env: { ...env, ...extra },
     encoding: 'utf8',
   });
-  const verify = run(verifyScript);
+  const verify = run(currentVerifyScript);
   const outputs = parseOutputs(await readFile(outputFile, 'utf8'));
   let plan;
   let publish;
   let release;
   if (verify.status === 0) {
-    plan = run(planScript, { PRERELEASE: outputs.prerelease ?? '' });
+    plan = run(currentPlanScript, evaluateEnv(planEnvMap, outputs));
     Object.assign(outputs, parseOutputs(await readFile(outputFile, 'utf8')));
     if (plan.status === 0) {
-      if (stepRuns(publishIf, outputs)) publish = run(publishScript, { NPM_TAG: outputs.npm_tag ?? '' });
-      if (stepRuns(releaseIf, outputs)) release = run(releaseScript, { PRERELEASE: outputs.prerelease ?? '' });
+      if (stepRuns(currentPublishIf, outputs)) publish = run(currentPublishScript, evaluateEnv(publishEnvMap, outputs));
+      if (stepRuns(currentReleaseIf, outputs)) release = run(currentReleaseScript, evaluateEnv(createEnvMap, outputs));
     }
   }
   const calls = (await readFile(callsFile, 'utf8')).split('\n').filter(Boolean);
+  const ghTokens = (await readFile(tokenFile, 'utf8')).split('\n').filter(Boolean);
   await rm(root, { recursive: true, force: true });
-  return { verify, plan, publish, release, outputs, calls };
+  return { verify, plan, publish, release, outputs, calls, ghTokens };
 }
 const BASE_VERSION = '0.5.6-beta.0';
 const PACKAGE_NAME = 'dsh-skills-mcp-group-manager';
@@ -332,6 +428,12 @@ test('npm view classifier fails closed on every other error or mixed response', 
     ['E404 JSON + network text', e404Json, 'npm error network socket hang up\n'],
     ['E404 JSON + ETIMEDOUT line', e404Json, 'npm error code ETIMEDOUT\n'],
     ['E404 JSON + malformed stderr JSON', e404Json, '{"error":'],
+    ['log path only', '', 'npm error A complete log of this run can be found in: /tmp/ci/.npm/_logs/2026-12-30T07_48_45_404Z-debug-0.log\n'],
+    ['404 request timed out', '', 'npm error code E404\nnpm error 404 request timed out\n'],
+    ['404 upstream HTTP 500', '', 'npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/pkg - Not found\nnpm error Upstream HTTP 500\n'],
+    ['top-level status 500', '{"status":500,"error":{"code":"E404","summary":"Not Found"}}', ''],
+    ['top-level statusCode 401', '{"statusCode":401,"error":{"code":"E404","summary":"Not Found"}}', ''],
+    ['error status 503', '{"error":{"code":"E404","status":503,"summary":"Not Found"}}', ''],
   ];
   for (const [label, stdout, stderr] of cases) {
     assert.throws(
@@ -389,6 +491,11 @@ test('GitHub release classifier fails closed on API errors, drafts, and wrong pr
     'HTTP 404: Not Found\nTLS certificate verification failed',
     'release not found\nunexpected EOF',
     '{"message":"release not found","status":500}',
+    'HTTP 404 request timed out\n',
+    'HTTP 404: Not Found request timed out\n',
+    'HTTP 404: Not Found Upstream HTTP 500\n',
+    'release not found HTTP 500\n',
+    'HTTP 404: Not Found\nHTTP 500: Internal Server Error\n',
     '',
   ];
   for (const stderr of failureModes) {
@@ -528,6 +635,9 @@ test('npm query failures fail the plan step with zero publish and create calls',
     'mixed-json-text',
     'invalid-json',
     'empty-error',
+    'log-path-only',
+    'timeout-404',
+    'mixed-500-404',
   ];
   for (const npmMode of failures) {
     const result = await runRelease({ version: BASE_VERSION, npm: npmMode, gh: 'missing-404-release' });
@@ -581,29 +691,56 @@ test('release workflow structure pins verify, plan, and conditional apply steps 
   assert.deepEqual((await readdir(workflowDir)).sort(), ['ci.yml', 'release.yml']);
   const scripts = await readdir(new URL('../scripts/', import.meta.url));
   assert.deepEqual(scripts.sort(), ['cleanup.mjs', 'release-plan.mjs']);
-  const secrets = new Set([...workflow.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((match) => match[1]));
-  assert.deepEqual([...secrets], ['NPM_TOKEN']);
-  assert.ok(workflow.includes('github.token'));
-  assert.equal(/secrets\.GITHUB_TOKEN/.test(workflow), false);
-  assert.equal(workflow.includes('@deepseek-ai/dsh@0.4.0-rc.2'), true);
-  assert.match(workflow, /id:\s*release/);
-  assert.match(workflow, /id:\s*plan/);
-  assert.ok(workflow.includes('NPM_TAG: ${{ steps.release.outputs.npm_tag }}'));
-  assert.ok(workflow.includes('PRERELEASE: ${{ steps.release.outputs.prerelease }}'));
-  assert.equal(publishIf, "steps.plan.outputs.need_publish_npm == 'true'");
-  assert.equal(releaseIf, "steps.plan.outputs.need_create_release == 'true'");
-  assert.ok(planScript.includes('node scripts/release-plan.mjs plan'));
-  assert.ok(planScript.includes('--write-github-output'));
-  const order = [
-    '- name: Verify tag matches package version and resolve release channel',
-    '- name: Plan release',
-    '- name: Publish to npm',
-    '- name: Create GitHub Release',
-  ].map((marker) => workflow.indexOf(marker));
-  assert.ok(order.every((index) => index >= 0), 'all release steps exist');
-  assert.deepEqual([...order].sort((a, b) => a - b), order, 'verify and plan run before apply steps');
-  assert.equal(workflow.includes('continue-on-error'), false);
-  assert.equal(/tags:\s*\['v\*'\]/.test(workflow), true);
+  assertWorkflowStructure(workflow);
   const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(Object.keys(packageJson.scripts).some((name) => name.includes('beta')), false);
+});
+test('release workflow structure mutations fail closed for plan and create GH_TOKEN and PRERELEASE bindings', () => {
+  assert.throws(() => assertWorkflowStructure(removeEnvLine(workflow, 'Plan release', 'GH_TOKEN')), /Plan release/);
+  const wrong = replaceEnvLine(workflow, 'Plan release', 'PRERELEASE', '${{ steps.release.outputs.npm_tag }}');
+  assert.throws(() => assertWorkflowStructure(wrong), /Plan release/);
+  assert.throws(() => assertWorkflowStructure(removeEnvLine(workflow, 'Create GitHub Release', 'GH_TOKEN')), /Create GitHub Release/);
+});
+test('plan step receives a non-empty GH_TOKEN from its own env and fails when GH_TOKEN is removed', async () => {
+  const ok = await runRelease({ version: BASE_VERSION });
+  assert.equal(ok.plan.status, 0, ok.plan.stderr);
+  assert.ok(ok.ghTokens.length >= 1 && ok.ghTokens.every((token) => token === 'probe-token'));
+  const failed = await runRelease({ version: BASE_VERSION, workflowSource: removeEnvLine(workflow, 'Plan release', 'GH_TOKEN') });
+  assert.notEqual(failed.plan.status, 0);
+  assert.ok(failed.ghTokens.includes('MISSING'));
+  assert.equal(failed.calls.some((call) => /^(npm publish|gh release create)/.test(call)), false);
+});
+test('release plan CLI rejects unknown options, mismatched tags, and inconsistent prerelease flags before queries', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'msm-release-plan-cli-'));
+  const bin = join(root, 'bin');
+  const callsFile = join(root, 'calls.log');
+  await mkdir(join(root, 'scripts'), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(root, 'scripts', 'release-plan.mjs'), planSource, 'utf8');
+  await writeFile(join(bin, 'npm'), npmStub, 'utf8');
+  await writeFile(join(bin, 'gh'), ghStub, 'utf8');
+  await chmod(join(bin, 'npm'), 0o755); await chmod(join(bin, 'gh'), 0o755);
+  await writeFile(callsFile, '', 'utf8');
+  const env = {
+    ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: callsFile, GH_TOKEN_FILE: join(root, 'gh-tokens.log'),
+    NPM_VIEW_MODE: 'e404-json-stdout', NPM_EXISTS_VERSION: BASE_VERSION, GH_VIEW_MODE: 'missing-404-release', GH_TOKEN: 'probe-token',
+  };
+  const runPlan = (args) => spawnSync(process.execPath, [join(root, 'scripts', 'release-plan.mjs'), 'plan', ...args], { cwd: root, env, encoding: 'utf8' });
+  try {
+    const base = ['--name', PACKAGE_NAME, '--version', BASE_VERSION, '--tag', `v${BASE_VERSION}`, '--prerelease', 'true'];
+    const cases = [
+      ['unknown option', [...base, '--extra', 'value'], /unknown option: --extra/],
+      ['tag mismatch', ['--name', PACKAGE_NAME, '--version', BASE_VERSION, '--tag', 'v0.5.6-beta.1', '--prerelease', 'true'], /tag v0\.5\.6-beta\.1 does not match version/],
+      ['prerelease mismatch on beta', ['--name', PACKAGE_NAME, '--version', BASE_VERSION, '--tag', `v${BASE_VERSION}`, '--prerelease', 'false'], /--prerelease false does not match version/],
+      ['prerelease mismatch on stable', ['--name', PACKAGE_NAME, '--version', '0.5.6', '--tag', 'v0.5.6', '--prerelease', 'true'], /--prerelease true does not match version/],
+    ];
+    for (const [label, args, pattern] of cases) {
+      const result = runPlan(args);
+      assert.notEqual(result.status, 0, `${label} must fail`);
+      assert.match(result.stderr, pattern, label);
+      assert.deepEqual((await readFile(callsFile, 'utf8')).split('\n').filter(Boolean), [], label);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

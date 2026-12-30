@@ -11,6 +11,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply } from '../lib/index.js';
+import { createFakeEditor, SERVER_ROW } from './helpers/fake-editor.mjs';
 
 const HOST_URL = new URL('../lib/index.js', import.meta.url);
 
@@ -94,6 +95,7 @@ function makeHarness(options = {}) {
     teardownGates: [],
     options,
     connectors: options.connectors,
+    editor: options.editor ?? createFakeEditor(),
   };
   const makeFiber = (entry) => {
     const asyncTeardown = typeof options.asyncTeardown === 'function' && options.asyncTeardown(entry, harness);
@@ -200,6 +202,7 @@ function createHost(harness, plugin = apply) {
     effect(callback, label) { effects.push({ callback, label }); return () => {}; },
     get(key) {
       if (key === 'connectors') return harness.connectors;
+      if (key === 'configEditor') return harness.editor;
       return undefined;
     },
     plugin() { throw new Error('ctx.plugin is not used by this fixture'); },
@@ -562,8 +565,6 @@ test('generation race: old import waiting for connectors aborts before side effe
         yield { available: true, revision: 'rev-1', servers: [] };
       },
       async saveServer(draft, revision) { saved.push({ draft, revision }); },
-      async setServerEnabled() {},
-      async removeServer() {},
     };
     harness = makeHarness({ connectors });
     host1 = createHost(harness);
@@ -606,32 +607,21 @@ test('generation race: old import blocked in saveServer rejects and rolls back o
   let host2;
   const saveGate = deferred();
   const calls = { save: 0, remove: [] };
-  let listIndex = 0;
   try {
     await writeInitialState(home, [serverEntry('A', true)]);
     const connectors = {
       async *watchServers() {
-        listIndex += 1;
-        if (listIndex === 1) yield { available: true, revision: 'rev-1', servers: [] };
-        else if (listIndex === 2) {
-          yield {
-            available: true,
-            revision: 'rev-2',
-            servers: [{
-              id: 'mcp-server-A',
-              name: 'A',
-              state: 'on',
-              inherited: false,
-              raw: { serverName: 'A', transport: 'stdio', command: 'cmd-A', args: [], env: {} },
-            }],
-          };
-        } else yield { available: true, revision: 'rev-3', servers: [] };
+        yield { available: true, revision: 'rev-1', servers: [] };
       },
       async saveServer() {
         calls.save += 1;
         await saveGate.promise;
+        await harness.editor.insert({
+          id: 'mcp-server-A',
+          name: SERVER_ROW,
+          config: { serverName: 'A', transport: 'stdio', command: 'cmd-A', args: [], env: {} },
+        });
       },
-      async setServerEnabled() {},
       async removeServer(id) { calls.remove.push(id); },
     };
     harness = makeHarness({ connectors });
@@ -650,7 +640,8 @@ test('generation race: old import blocked in saveServer rejects and rolls back o
     await settleTurns();
     assert.equal(oldImport.status, 'rejected');
     assert.equal(oldImport.error?.code, 'stale-generation');
-    assert.deepEqual(calls.remove, ['mcp-server-A'], 'stale import removes the official row it just created');
+    assert.deepEqual(calls.remove, [], 'no connectors fallback removal is used');
+    assert.deepEqual(harness.editor.debug.rows(), [], 'the exact official row is conditionally removed via the editor');
     assert.deepEqual(mcpSummary(await readDisk(home)), [['A', true], ['C', true]]);
     assert.ok((await listServers(host2)).some((server) => server.serverName === 'A' && server.live));
   } finally {
