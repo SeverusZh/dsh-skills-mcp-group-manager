@@ -1438,6 +1438,107 @@ test('a failed state write never reports a live mount', async () => {
   }
 });
 
+test('a stale generation conflict during save never deletes another writer row', async () => {
+  const saveStarted = Promise.withResolvers();
+  const releaseSave = Promise.withResolvers();
+  const conflict = Object.assign(new Error('the server rows changed; read the servers again'), { code: 'connectors/conflict' });
+  const calls = { remove: [] };
+  const connectors = {
+    async *watchServers() {
+      yield { available: true, revision: 'rev-1', servers: [] };
+    },
+    async saveServer() {
+      saveStarted.resolve();
+      await releaseSave.promise;
+      throw conflict;
+    },
+    async setServerEnabled() {},
+    async removeServer(id, revision) { calls.remove.push({ id, revision }); },
+  };
+  const { ctx, tools, effects } = fakeCtx({ connectors });
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_add').execute({ serverName: 'race', transport: 'stdio', command: 'old-command' });
+  const pending = byName.get('manager_mcp_import_to_connector').execute({ serverName: 'race' }).then(() => 'success', (error) => error.code);
+  await saveStarted.promise;
+  const cleanup = effects.find((effect) => effect.label === 'mcp-skill-manager: agent-layer cleanup');
+  const disposer = cleanup.callback();
+  await disposer();
+  releaseSave.resolve();
+  assert.equal(await pending, 'stale-generation');
+  assert.deepEqual(calls.remove, [], 'a stale conflict must not remove a row it cannot prove it created');
+  const persisted = JSON.parse(await readFile(join(stateHome, 'mcp-skill-manager', 'state.json'), 'utf8'));
+  assert.deepEqual(persisted.mcp.map((server) => server.serverName), ['race']);
+});
+
+test('a same-name replacement during import conflicts and keeps the replacement state and mount', async () => {
+  const saveStarted = Promise.withResolvers();
+  const releaseSave = Promise.withResolvers();
+  const calls = { save: [], remove: [] };
+  let listIndex = 0;
+  const connectors = {
+    async *watchServers() {
+      listIndex += 1;
+      if (listIndex === 1) yield { available: true, revision: 'rev-1', servers: [] };
+      else {
+        yield {
+          available: true,
+          revision: 'rev-2',
+          servers: [{ id: 'mcp-server-A', name: 'A', raw: { serverName: 'A', transport: 'stdio', command: 'old-command', args: [] } }],
+        };
+      }
+    },
+    async saveServer(draft, revision) {
+      calls.save.push({ draft, revision });
+      saveStarted.resolve();
+      await releaseSave.promise;
+    },
+    async setServerEnabled() {},
+    async removeServer(id, revision) { calls.remove.push({ id, revision }); },
+  };
+  const { ctx, tools, loaderCalls } = fakeCtx({ connectors });
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await byName.get('manager_mcp_add').execute({ serverName: 'A', transport: 'stdio', command: 'old-command' });
+  const pending = byName.get('manager_mcp_import_to_connector').execute({ serverName: 'A' }).then(() => 'success', (error) => error.code);
+  await saveStarted.promise;
+  await byName.get('manager_mcp_remove').execute({ serverName: 'A' });
+  await byName.get('manager_mcp_add').execute({ serverName: 'A', transport: 'stdio', command: 'replacement-command' });
+  releaseSave.resolve();
+  assert.equal(await pending, 'conflict');
+  assert.deepEqual(calls.remove, [{ id: 'mcp-server-A', revision: 'rev-2' }], 'only the just-created official row is rolled back');
+  const listed = await byName.get('manager_mcp_list').execute({});
+  assert.deepEqual(listed.servers, [{ serverName: 'A', source: 'user', enabled: true, toolCount: 0, live: true }]);
+  const persisted = JSON.parse(await readFile(join(stateHome, 'mcp-skill-manager', 'state.json'), 'utf8'));
+  assert.deepEqual(persisted.mcp.map((server) => server.command), ['replacement-command']);
+  const created = loaderCalls.filter((call) => call.op === 'create');
+  assert.equal(created.at(-1).entry.config.command, 'replacement-command');
+});
+
+test('a failed initial state directory creation reports write-failed without mounting', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'msm-host-mkdir-'));
+  const blockedHome = join(root, 'blocked');
+  await mkdir(blockedHome);
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = blockedHome;
+  await chmod(blockedHome, 0o500);
+  try {
+    const { ctx, effects, routes, loaderCalls } = fakeCtx({ webServer: true });
+    apply(ctx, {});
+    effects.find((effect) => effect.label === 'mcp-skill-manager: rpc route').callback();
+    const res = await callRpc(routes, 'manager.mcp.add', { serverName: 'blocked', transport: 'stdio', command: 'cmd' });
+    assert.equal(res.status, 200);
+    assert.equal(res.ok, false);
+    assert.equal(res.code, 'write-failed');
+    assert.deepEqual(loaderCalls, [], 'no mount is attempted before the state commit succeeds');
+  } finally {
+    await chmod(blockedHome, 0o700);
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('tool definitions carry valid raw JSON schemas (required names exist in properties)', () => {
   const { ctx, tools } = fakeCtx();
   apply(ctx, {});
@@ -1805,7 +1906,7 @@ test('a failed disable step rolls back the official row and keeps plugin state',
     lists: [
       { available: true, revision: 'rev-1', servers: [] },
       { available: true, revision: 'rev-2', servers: [] },
-      { available: true, revision: 'rev-3', servers: [] },
+      { available: true, revision: 'rev-3', servers: [{ id: 'mcp-server-paused', name: 'paused' }] },
     ],
     setEnabledError: switchError,
   });
@@ -1843,7 +1944,7 @@ test('a failed rollback warns and still reports the original import failure', as
     lists: [
       { available: true, revision: 'rev-1', servers: [] },
       { available: true, revision: 'rev-2', servers: [] },
-      { available: true, revision: 'rev-3', servers: [] },
+      { available: true, revision: 'rev-3', servers: [{ id: 'mcp-server-stuck', name: 'stuck' }] },
     ],
     setEnabledError: switchError,
     removeError: rollbackError,

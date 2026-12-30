@@ -100,12 +100,12 @@ Changing this range is a **public commitment** and must be backed by real testin
 All releases go through the existing `.github/workflows/release.yml` triggered by `v*` tags
 (no separate beta workflow or release script is added):
 
-1. The tag without `v` must exactly match `package.json`'s `version`.
+1. The tag with exactly one leading `v` removed must match `package.json`'s `version` raw string exactly, then the strict regex `^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-beta\.(0|[1-9]\d*))?$` decides the channel (leading zeros, rc/alpha and other formats are rejected).
 2. The version format selects the channel:
    - formal `X.Y.Z` (no `-`): `npm publish --access public` to default `latest`, plus a non-prerelease GitHub Release;
-   - prerelease `X.Y.Z-beta.N` (`^\d+\.\d+\.\d+-beta\.\d+$`): `npm publish --access public --tag beta` (never `latest`), plus a `--prerelease` GitHub Release;
-   - any other format (e.g. `0.1.0-rc.0`) fails before publishing so it cannot reach `latest`.
-3. Idempotency: an existing exact npm version skips publish while still ensuring the GitHub Release exists; an existing GitHub Release is not recreated.
+   - prerelease `X.Y.Z-beta.N` (`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)$`): `npm publish --access public --tag beta` (never `latest`), plus a `--prerelease` GitHub Release;
+   - any other format (e.g. `0.1.0-rc.0`, `01.2.3`, `1.2.3-beta.00`) fails before publishing so it cannot reach `latest`.
+3. Idempotency and fail-closed queries: `npm view` treats only an unambiguous `E404` as missing and aborts without writing on auth/service/network errors; a successful query must return exactly the target `version` to skip publish. `gh release view` creates only on an explicit 404/release not found, and skips an existing release only when it is not a draft and its `isPrerelease` matches the channel. When the exact npm version already exists, the GitHub Release is still ensured.
 4. **A beta commit only bumps `package.json` and adds no CHANGELOG section**
    (those are written for formal releases).
 5. Only `secrets.NPM_TOKEN` and `github.token` are used; no new credentials are added.
@@ -125,4 +125,3 @@ All releases go through the existing `.github/workflows/release.yml` triggered b
 
 This project is released under the **MIT** license. By contributing you agree to
 publish your changes under the same license.
-

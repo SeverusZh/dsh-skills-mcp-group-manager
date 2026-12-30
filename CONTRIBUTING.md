@@ -91,12 +91,12 @@ DSH 会**跳过整个插件**（并在日志里提示可用 `dsh plugin allow-ve
 
 统一由既有 `.github/workflows/release.yml` 在 `v*` tag 上发布（不新建 beta 工作流或其他发布脚本）：
 
-1. 先校验 tag 去掉 `v` 后与 `package.json` 的 `version` 完全一致。
+1. 先校验 tag 只去掉一个 `v` 前缀后的原始字符串与 `package.json` 的 `version` 原始字符串完全一致，再以严格正则 `^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-beta\.(0|[1-9]\d*))?$` 判定格式（拒绝前导零、rc/alpha 等其他格式）。
 2. 按版本格式分流：
    - 正式版本 `X.Y.Z`（无 `-`）：`npm publish --access public` 发默认 `latest`，创建非 prerelease GitHub Release；
-   - 预发布 `X.Y.Z-beta.N`（`^\d+\.\d+\.\d+-beta\.\d+$`）：`npm publish --access public --tag beta`（绝不写 `latest`），创建 `--prerelease` GitHub Release；
-   - 其他格式（如 `0.1.0-rc.0`）直接报错拒绝，避免误入 `latest`。
-3. 幂等：npm 精确版本已存在时跳过 publish 但仍确保对应 GitHub Release 存在；GitHub Release 已存在时不重复创建。
+   - 预发布 `X.Y.Z-beta.N`（`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)$`）：`npm publish --access public --tag beta`（绝不写 `latest`），创建 `--prerelease` GitHub Release；
+   - 其他格式（如 `0.1.0-rc.0`、`01.2.3`、`1.2.3-beta.00`）直接报错拒绝，避免误入 `latest`。
+3. 幂等与查询失败关闭：`npm view` 仅在明确 `E404` 时视为缺版，其余鉴权/服务/网络错误一律中止且不写入；查询成功时返回版本必须精确等于目标 `version` 才跳过 publish。`gh release view` 仅对明确 404/release not found 创建，已有 Release 必须非 draft 且 `isPrerelease` 与通道一致才跳过。npm 精确版本已存在时仍确保对应 GitHub Release 存在。
 4. **beta 提交只 bump `package.json`，不写 CHANGELOG 段落**（正式版才写）。
 5. 只使用 `secrets.NPM_TOKEN` 与 `github.token`，不引入其他凭据。
 

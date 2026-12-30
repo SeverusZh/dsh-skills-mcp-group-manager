@@ -34,23 +34,34 @@ jobs:
       - name: Verify tag matches package version and resolve release channel
         id: release
         run: |
-          TAG="$GITHUB_REF_NAME"
           VERSION=$(node -p "require('./package.json').version")
-          if [ "$TAG" != "v$VERSION" ]; then
+          TAG="$GITHUB_REF_NAME"
+          case "$TAG" in
+            v*) RAW_TAG="${TAG#v}" ;;
+            *)
+              echo "tag $TAG does not match package version v$VERSION" >&2
+              exit 1
+              ;;
+          esac
+          if [ "$RAW_TAG" != "$VERSION" ]; then
             echo "tag $TAG does not match package version v$VERSION" >&2
             exit 1
           fi
-          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "channel=latest" >> "$GITHUB_OUTPUT"
-            echo "npm_tag=" >> "$GITHUB_OUTPUT"
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
-          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+          SEMVER_RE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$'
+          if [[ "$VERSION" =~ $SEMVER_RE ]]; then
+            :
+          else
+            echo "unsupported release version format: $VERSION (expected X.Y.Z or X.Y.Z-beta.N)" >&2
+            exit 1
+          fi
+          if [[ -n "${BASH_REMATCH[4]}" ]]; then
             echo "channel=beta" >> "$GITHUB_OUTPUT"
             echo "npm_tag=beta" >> "$GITHUB_OUTPUT"
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
-            echo "unsupported release version format: $VERSION (expected X.Y.Z or X.Y.Z-beta.N)" >&2
-            exit 1
+            echo "channel=latest" >> "$GITHUB_OUTPUT"
+            echo "npm_tag=" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Pack
         run: npm pack
@@ -61,22 +72,175 @@ jobs:
         run: |
           NAME=$(node -p "require('./package.json').name")
           VERSION=$(node -p "require('./package.json').version")
-          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
-            echo "$NAME@$VERSION already published; skipping"
-          elif [ -n "$NPM_TAG" ]; then
-            npm publish ./*.tgz --access public --tag "$NPM_TAG"
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          OUT_FILE="$TMP_DIR/npm-view.out"
+          ERR_FILE="$TMP_DIR/npm-view.err"
+          if npm view "$NAME@$VERSION" version --json >"$OUT_FILE" 2>"$ERR_FILE"; then
+            NPM_VIEW_RC=0
           else
-            npm publish ./*.tgz --access public
+            NPM_VIEW_RC=$?
+          fi
+          cat > "$TMP_DIR/classify-npm-view.mjs" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const [outPath, errPath, rcRaw, pkgName, version] = process.argv.slice(2);
+          const rc = Number(rcRaw);
+          const out = readFileSync(outPath, 'utf8');
+          const err = readFileSync(errPath, 'utf8');
+          const sanitize = (text) => text
+            .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 <redacted>')
+            .replace(/\b(token|password|secret|authorization|_authToken)\b\s*[:=]\s*\S+/gi, '$1=<redacted>')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 1200);
+          const fail = (message) => { console.error(message); process.exit(1); };
+          const parse = (text) => {
+            const trimmed = text.trim();
+            if (trimmed === '') return { kind: 'empty' };
+            if (!trimmed.startsWith('{') && !trimmed.startsWith('[') && !trimmed.startsWith('"')) return { kind: 'text' };
+            try { return { kind: 'json', value: JSON.parse(trimmed) }; } catch { return { kind: 'bad-json' }; }
+          };
+          const outParsed = parse(out);
+          const errParsed = parse(err);
+          if (rc === 0) {
+            if (outParsed.kind !== 'json' || typeof outParsed.value !== 'string') {
+              fail(`npm view returned an unexpected result for ${pkgName}@${version}: ${sanitize(out || err)}`);
+            }
+            if (outParsed.value !== version) {
+              fail(`npm view returned version ${outParsed.value} for ${pkgName}@${version}, expected ${version}`);
+            }
+            console.log('published');
+            process.exit(0);
+          }
+          if (outParsed.kind === 'bad-json' || errParsed.kind === 'bad-json') {
+            fail(`could not determine whether ${pkgName}@${version} already exists: invalid JSON from npm view (${sanitize(out || err)})`);
+          }
+          const extractCodes = (value, codes) => {
+            if (Array.isArray(value)) { for (const item of value) extractCodes(item, codes); return; }
+            if (value === null || typeof value !== 'object') return;
+            for (const [key, item] of Object.entries(value)) {
+              if ((key === 'code' || key === 'errno') && typeof item === 'string' && /^E[A-Z0-9]+$/.test(item)) codes.add(item);
+              else if (typeof item === 'object') extractCodes(item, codes);
+            }
+          };
+          const jsonCodes = new Set();
+          for (const parsed of [outParsed, errParsed]) if (parsed.kind === 'json') extractCodes(parsed.value, jsonCodes);
+          const combined = `${out}\n${err}`;
+          const allCodes = new Set([...jsonCodes, ...(combined.match(/\bE[A-Z0-9]{2,}\b/g) ?? [])]);
+          const statuses = new Set(combined.match(/(?<![0-9.])[45][0-9]{2}(?![0-9.])/g) ?? []);
+          const forbiddenCodes = [...allCodes].filter((code) => code !== 'E404');
+          const forbiddenStatuses = [...statuses].filter((status) => status !== '404');
+          const networkFailure = /\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNABORTED|ESOCKETTIMEDOUT)\b/i.test(combined);
+          if (forbiddenCodes.length > 0 || forbiddenStatuses.length > 0 || networkFailure) {
+            fail(`could not determine whether ${pkgName}@${version} already exists (npm view exit ${rc}): ${sanitize(combined)}`);
+          }
+          const jsonHasNotFoundCode = jsonCodes.has('E404');
+          const hasJson = outParsed.kind === 'json' || errParsed.kind === 'json';
+          if (hasJson) {
+            if (jsonHasNotFoundCode) { console.log('missing'); process.exit(0); }
+            if (jsonCodes.size === 0 && /\bversion not found\b/i.test(combined)) { console.log('missing'); process.exit(0); }
+            fail(`could not determine whether ${pkgName}@${version} already exists (npm view exit ${rc}): ${sanitize(combined)}`);
+          }
+          const textNotFound = /\bE404\b/.test(combined)
+            || /\bversion not found\b/i.test(combined)
+            || (/\b404\b/.test(combined) && /\bnot found\b/i.test(combined));
+          if (textNotFound) { console.log('missing'); process.exit(0); }
+          fail(`could not determine whether ${pkgName}@${version} already exists (npm view exit ${rc}): ${sanitize(combined)}`);
+          NODE
+          if DECISION=$(node "$TMP_DIR/classify-npm-view.mjs" "$OUT_FILE" "$ERR_FILE" "$NPM_VIEW_RC" "$NAME" "$VERSION"); then
+            :
+          else
+            exit 1
+          fi
+          if [ "$DECISION" = "published" ]; then
+            echo "$NAME@$VERSION already published; skipping"
+          elif [ "$DECISION" = "missing" ]; then
+            if [ -n "$NPM_TAG" ]; then
+              npm publish ./*.tgz --access public --tag "$NPM_TAG"
+            else
+              npm publish ./*.tgz --access public
+            fi
+          else
+            echo "npm view classifier returned unexpected decision: $DECISION" >&2
+            exit 1
           fi
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ steps.release.outputs.prerelease }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "release $GITHUB_REF_NAME already exists; skipping"
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          OUT_FILE="$TMP_DIR/gh-release-view.out"
+          ERR_FILE="$TMP_DIR/gh-release-view.err"
+          if gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease >"$OUT_FILE" 2>"$ERR_FILE"; then
+            GH_VIEW_RC=0
           else
+            GH_VIEW_RC=$?
+          fi
+          cat > "$TMP_DIR/classify-gh-release.mjs" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const [outPath, errPath, rcRaw, tag, expectedRaw] = process.argv.slice(2);
+          const rc = Number(rcRaw);
+          const out = readFileSync(outPath, 'utf8');
+          const err = readFileSync(errPath, 'utf8');
+          const expected = expectedRaw === 'true';
+          const sanitize = (text) => text
+            .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 <redacted>')
+            .replace(/\b(token|password|secret|authorization|_authToken)\b\s*[:=]\s*\S+/gi, '$1=<redacted>')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 1200);
+          const fail = (message) => { console.error(message); process.exit(1); };
+          const parse = (text) => {
+            const trimmed = text.trim();
+            if (trimmed === '') return { kind: 'empty' };
+            if (!trimmed.startsWith('{') && !trimmed.startsWith('[') && !trimmed.startsWith('"')) return { kind: 'text' };
+            try { return { kind: 'json', value: JSON.parse(trimmed) }; } catch { return { kind: 'bad-json' }; }
+          };
+          const outParsed = parse(out);
+          const errParsed = parse(err);
+          if (rc === 0) {
+            if (outParsed.kind !== 'json' || outParsed.value === null || typeof outParsed.value !== 'object' || Array.isArray(outParsed.value)) {
+              fail(`gh release view returned invalid JSON for ${tag}: ${sanitize(out || err)}`);
+            }
+            const { isDraft, isPrerelease } = outParsed.value;
+            if (typeof isDraft !== 'boolean' || typeof isPrerelease !== 'boolean') {
+              fail(`gh release view returned unexpected metadata for ${tag}: ${sanitize(out || err)}`);
+            }
+            if (isDraft) fail(`existing release ${tag} is a draft; refusing to skip or overwrite`);
+            if (isPrerelease !== expected) fail(`existing release ${tag} has isPrerelease=${isPrerelease}, expected ${expected}`);
+            console.log('exists');
+            process.exit(0);
+          }
+          if (outParsed.kind === 'bad-json' || errParsed.kind === 'bad-json') {
+            fail(`gh release view returned invalid JSON for ${tag}: ${sanitize(out || err)}`);
+          }
+          const combined = `${out}\n${err}`;
+          const statuses = new Set(combined.match(/(?<![0-9.])[45][0-9]{2}(?![0-9.])/g) ?? []);
+          const forbiddenStatuses = [...statuses].filter((status) => status !== '404');
+          const failurePattern = /\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|timeout|timed out|dial tcp|bad credentials|unauthorized|forbidden|internal server error)\b/i;
+          if (forbiddenStatuses.length > 0 || failurePattern.test(combined)) {
+            fail(`could not determine whether release ${tag} already exists (gh release view exit ${rc}): ${sanitize(combined)}`);
+          }
+          const notFound = /\brelease not found\b/i.test(combined)
+            || /\bHTTP\s*404\b/i.test(combined)
+            || (/\b404\b/.test(combined) && /\bnot found\b/i.test(combined));
+          if (notFound) { console.log('missing'); process.exit(0); }
+          fail(`could not determine whether release ${tag} already exists (gh release view exit ${rc}): ${sanitize(combined)}`);
+          NODE
+          if DECISION=$(node "$TMP_DIR/classify-gh-release.mjs" "$OUT_FILE" "$ERR_FILE" "$GH_VIEW_RC" "$GITHUB_REF_NAME" "$PRERELEASE"); then
+            :
+          else
+            exit 1
+          fi
+          if [ "$DECISION" = "exists" ]; then
+            echo "release $GITHUB_REF_NAME already exists; skipping"
+          elif [ "$DECISION" = "missing" ]; then
             ARGS=(--generate-notes --title "$GITHUB_REF_NAME")
             if [ "$PRERELEASE" = "true" ]; then ARGS+=(--prerelease); fi
             gh release create "$GITHUB_REF_NAME" ./*.tgz "${ARGS[@]}"
+          else
+            echo "gh release classifier returned unexpected decision: $DECISION" >&2
+            exit 1
           fi
