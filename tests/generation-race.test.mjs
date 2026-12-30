@@ -232,7 +232,7 @@ function withTempHome(name) {
   return home;
 }
 
-test('generation race: old remove/disable wait across dispose and cannot overwrite new C', async () => {
+test('generation race: old remove/disable wait for pending teardown across dispose and cannot overwrite new C', async () => {
   for (const action of ['remove', 'disable']) {
     const home = await withTempHome(`stale-${action}`);
     const previous = process.env.DSH_HOME;
@@ -244,33 +244,33 @@ test('generation race: old remove/disable wait across dispose and cannot overwri
     try {
       await writeInitialState(home, [serverEntry('A', true)]);
       harness = makeHarness({
-        shouldGate(entry, h) {
+        asyncTeardown(entry, h) {
           return entry.config?.serverName === 'A' && h.creates.filter((item) => item.serverName === 'A').length === 1;
         },
       });
       host1 = createHost(harness);
-      await waitFor(() => harness.createGates.length === 1, 'old A create gate');
-      const oldEntryId = harness.createGates[0].id;
+      await waitFor(async () => (await listServers(host1)).some((server) => server.serverName === 'A' && server.live), 'old A live');
+      const oldEntryId = [...harness.entries.keys()][0];
       const oldOp = background(() => host1.call(
         action === 'remove' ? 'manager_mcp_remove' : 'manager_mcp_toggle',
         action === 'remove' ? { serverName: 'A' } : { serverName: 'A', enabled: false },
       ));
-      await settleTurns(4);
-      assert.equal(oldOp.status, 'pending', 'old request waits for the pending create while active');
+      await waitFor(() => harness.events.includes(`fiber-await-pending:${oldEntryId}`), 'old A teardown gate');
+      assert.equal(oldOp.status, 'pending', 'old request waits for the pending teardown while active');
 
       await withTimeout(host1.dispose(), 'old generation dispose');
       assert.notEqual(oldOp.status, 'fulfilled', 'dispose cancels the old waiting request instead of reporting success');
+      assert.equal(oldOp.status, 'pending', 'dispose shares the in-flight removal instead of settling it');
 
       host2 = createHost(harness);
       await waitFor(async () => (await listServers(host2)).some((server) => server.serverName === 'A' && server.live), 'new A live');
-      const newEntryId = harness.creates.find((item) => item.serverName === 'A' && item.id !== oldEntryId)?.id;
-      assert.notEqual(newEntryId, oldEntryId, 'each module/generation attempt gets a distinct loader id');
+      const newEntryId = [...harness.entries.keys()].find((id) => id !== oldEntryId);
+      assert.ok(newEntryId !== undefined, 'each generation attempt gets a distinct loader id');
       await host2.call('manager_mcp_add', { serverName: 'C', transport: 'stdio', command: 'cmd-C' });
       await waitFor(async () => (await listServers(host2)).some((server) => server.serverName === 'C' && server.live), 'new C live');
       assert.deepEqual(mcpSummary(await readDisk(home)), [['A', true], ['C', true]]);
 
-      harness.createGates[0].release();
-      await waitFor(() => harness.removes.includes(oldEntryId), 'old late cleanup');
+      harness.teardownGates[0].release();
       await waitFor(() => oldOp.status !== 'pending', 'old request settles');
       await settleTurns();
       assert.equal(oldOp.status, 'rejected', 'old request must not report success');
@@ -278,7 +278,8 @@ test('generation race: old remove/disable wait across dispose and cannot overwri
       assert.deepEqual(mcpSummary(await readDisk(home)), [['A', true], ['C', true]], 'new C survives old completion');
       const servers = await listServers(host2);
       assert.deepEqual(servers.map((server) => [server.serverName, server.live]).sort(), [['A', true], ['C', true]]);
-      assert.equal(harness.entries.has(oldEntryId), false, 'old late entry is reclaimed');
+      assert.equal(harness.removes.filter((id) => id === oldEntryId).length, 1, 'the old entry is removed exactly once');
+      assert.equal(harness.entries.has(oldEntryId), false, 'old entry is detached');
       assert.equal(harness.entries.has(newEntryId), true, 'new entry is untouched');
 
       await host2.dispose();
@@ -291,6 +292,7 @@ test('generation race: old remove/disable wait across dispose and cannot overwri
       if (host1) await host1.dispose().catch(() => {});
       if (host2) await host2.dispose().catch(() => {});
       if (restarted) await restarted.dispose().catch(() => {});
+      for (const gate of harness?.teardownGates ?? []) gate.release();
       for (const gate of harness?.createGates ?? []) gate.release();
       await settleTurns();
       if (previous === undefined) delete process.env.DSH_HOME;

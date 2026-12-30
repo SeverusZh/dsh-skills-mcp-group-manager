@@ -8,7 +8,7 @@
 
 ## 开始之前
 
-- **环境**：Node.js **>= 18**（插件自身）；运行 DSH 0.4.0-alpha.1 宿主探针与真实加载需宿主支持的 Node `^24.22.3 || >=26.13.1`（推荐 26.13.1）
+- **环境**：Node.js **>= 18**（插件自身）；运行 DSH 0.4.0-rc.2 宿主探针与真实加载需宿主支持的 Node `^24.22.3 || >=26.13.1`（推荐 26.13.1）
 - **包管理器**：**npm**（仓库带 `package-lock.json`） —— 请勿混用其它包管理器（会产生不同的依赖解析与锁文件）。
 - **克隆与安装**：
 
@@ -24,7 +24,7 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `npm test` | 测试（`node --test`，16 个文件） |
+| `npm test` | 测试（`node --test`，20 个文件） |
 
 ### 目录结构
 
@@ -39,7 +39,7 @@
 host 半与 client 半的逻辑改动都应附带测试。
 
 - 提交 PR 前请**本地跑通全部命令**，并在描述里贴真实输出。
-- **真实宿主探针前置**：需要宿主支持的 Node（DSH 0.4.0-alpha.1 为 `^24.22.3 || >=26.13.1`，推荐 26.13.1）并已安装目标 DSH；探针默认读取 `/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai`，其他安装用 `DSH_PKG_ROOT=/path/to/@deepseek-ai` 指向该安装的 scoped 包目录（含 `cordis`、`dsh-skill`、`dsh-tools` 等）。指定宿主的依赖缺失或导入失败会直接失败；只有带有明确版本依据的探针（如旧版 workspace registry）才允许跳过。
+- **真实宿主探针前置**：需要宿主支持的 Node（DSH 0.4.0-rc.2 为 `^24.22.3 || >=26.13.1`，推荐 26.13.1）并已安装目标 DSH；探针默认读取 `/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai`，其他安装用 `DSH_PKG_ROOT=/path/to/@deepseek-ai` 指向该安装的 scoped 包目录（含 `cordis`、`dsh-skill`、`dsh-tools` 等）。指定宿主的依赖缺失或导入失败会直接失败；只有带有明确版本依据的探针（如旧版 workspace registry）才允许跳过。
 
 ## 注意事项
 
@@ -50,24 +50,25 @@ host 半与 client 半的逻辑改动都应附带测试。
 
 ## DSH 版本兼容
 
-本插件跑在 DeepSeek Harness（DSH）之上，**兼容性由 `package.json` 里的 peer 声明决定**，
+本插件跑在 DeepSeek Harness（DSH）之上，**兼容性由 `package.json` 的 `engines.dsh` 决定**
+（仅当插件未声明 `engines.dsh` 时才回退检查 `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` peer），
 不是靠文档承诺。
 
 ### 兼容门禁的机制
 
-DSH 启动时会检查插件的 `peerDependencies`：对 `@deepseek-ai/dsh` 与
-`@deepseek-ai/dsh-*` 前缀的条目做 **`includePrerelease: true` 的 semver 校验**。
-任一不满足当前宿主版本，DSH 会**跳过整个插件**（并在日志里提示可用
-`dsh plugin allow-version` 做精确版本豁免）。
+DSH 启动时会优先读取插件自身的 `engines.dsh`，按
+**`semver.satisfies(运行时版本, 范围, { includePrerelease: true })`** 判定；任一条件不满足时，
+DSH 会**跳过整个插件**（并在日志里提示可用 `dsh plugin allow-version` 做精确版本豁免）。
 
 > 注意：`@deepseek-ai/cordis` **不参与**该门禁（前缀不匹配），所以不要靠它表达 DSH 兼容性。
 
 ### 范围写法
 
-采用**无上限的 `>=<最低实测版本>`**（当前为 `>=0.2.3-alpha.3`），而不是 `^0.x`：
+当前范围为 **`>=0.2.3-alpha.3 <0.5.0-0`**：
 
 - `^0.2.3-alpha.3` 在 semver 里只覆盖 `0.2.x`，宿主每次跨 minor（如 0.3.0、0.4.0）都会重新触发门禁；
-- `>=0.2.3-alpha.3` 在**实测兼容**的前提下覆盖后续版本，避免每个宿主小版本都要改一次。
+- 下界保持最低实测版本 `>=0.2.3-alpha.3`；
+- 上界 `<0.5.0-0` 明确排除未验证的 0.5 及更高版本（含 `0.5.0-beta.0` 等预发布），避免无上限把未来大版本误纳入承诺。
 
 改这个范围属于**对外承诺**，必须有实测支撑（见下）。
 
@@ -88,18 +89,16 @@ DSH 启动时会检查插件的 `peerDependencies`：对 `@deepseek-ai/dsh` 与
 
 ## 维护者发布流程
 
-1. **先在 `dev-<DSH 版本>` 分支验证**，通过后发 **npm beta**：
-   ```bash
-   npm publish --tag beta   # 绝不动 latest
-   ```
-2. **`latest` 只跟随 DSH 的 rc 版**：
-   - 面向 DSH **alpha / next 线**的适配**只发 beta**，不进 `latest`；
-   - 等对应 DSH 走到 **rc** 阶段，再正式发布。
-   > 原因：alpha/next 线接口仍在变，把 `latest` 绑上去会让普通用户被兼容门禁拦在门外。
-3. **正式版**（进 `latest`）需要：bump `package.json` 版本 + 写 `CHANGELOG.md` 对应段落
-   + 打 git tag + 建 GitHub Release + `npm publish`（默认 latest）。
+统一由既有 `.github/workflows/release.yml` 在 `v*` tag 上发布（不新建 beta 工作流或其他发布脚本）：
+
+1. 先校验 tag 去掉 `v` 后与 `package.json` 的 `version` 完全一致。
+2. 按版本格式分流：
+   - 正式版本 `X.Y.Z`（无 `-`）：`npm publish --access public` 发默认 `latest`，创建非 prerelease GitHub Release；
+   - 预发布 `X.Y.Z-beta.N`（`^\d+\.\d+\.\d+-beta\.\d+$`）：`npm publish --access public --tag beta`（绝不写 `latest`），创建 `--prerelease` GitHub Release；
+   - 其他格式（如 `0.1.0-rc.0`）直接报错拒绝，避免误入 `latest`。
+3. 幂等：npm 精确版本已存在时跳过 publish 但仍确保对应 GitHub Release 存在；GitHub Release 已存在时不重复创建。
 4. **beta 提交只 bump `package.json`，不写 CHANGELOG 段落**（正式版才写）。
-5. 面向 DSH alpha/next 的适配（例如当前 `0.5.6-beta.0` 对应的 DSH `0.4.0-alpha.1`）先在 `dev-<DSH 版本>` 分支验证，再按本节以 `npm publish --tag beta` 发布；现有 tag 触发的正式发布流程保持不变，不新增其他发布渠道。
+5. 只使用 `secrets.NPM_TOKEN` 与 `github.token`，不引入其他凭据。
 
 ## 提 PR
 

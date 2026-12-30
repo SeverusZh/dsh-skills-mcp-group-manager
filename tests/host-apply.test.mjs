@@ -14,7 +14,7 @@
  */
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply } from '../lib/index.js';
@@ -1416,6 +1416,26 @@ test('a failed dynamic removal keeps the state and live mount so a later retry s
   listed = await byName.get('manager_mcp_list').execute({});
   assert.deepEqual(listed.servers, [], 'retrying the removal completes and clears the entry');
   assert.equal(removed.length, 4);
+});
+
+test('a failed state write never reports a live mount', async () => {
+  const stateDir = join(stateHome, 'mcp-skill-manager');
+  await mkdir(stateDir, { recursive: true });
+  const { ctx, tools, loaderCalls } = fakeCtx();
+  apply(ctx, {});
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  await chmod(stateDir, 0o500);
+  try {
+    await assert.rejects(
+      byName.get('manager_mcp_add').execute({ serverName: 'blocked', transport: 'stdio', command: 'cmd' }),
+      (error) => error.code === 'write-failed',
+    );
+    assert.deepEqual(loaderCalls, [], 'no mount is attempted before the state commit succeeds');
+    const listed = await byName.get('manager_mcp_list').execute({});
+    assert.deepEqual(listed.servers, [], 'the failed write leaves no server entry or live flag');
+  } finally {
+    await chmod(stateDir, 0o700);
+  }
 });
 
 test('tool definitions carry valid raw JSON schemas (required names exist in properties)', () => {
