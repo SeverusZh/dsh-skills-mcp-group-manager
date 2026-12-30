@@ -13,8 +13,8 @@
  *     group flips the member skill's invocation to double-false in the agent
  *     catalog.
  *
- * Requires the dsh packages; the test is skipped when they are not installed
- * (e.g. plain `npm test` on CI without a dsh deployment).
+ * Requires the DSH packages at DSH_PKG_ROOT; missing packages or import errors
+ * fail the probe instead of silently skipping it.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,18 +28,13 @@ import { apply as applyManager } from '../lib/index.js';
 /** Root of the dsh scoped packages; override with DSH_PKG_ROOT for other installs. */
 const DSH_PKG_ROOT = process.env.DSH_PKG_ROOT ?? (existsSync('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai') ? '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai' : '/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai');
 
-let dsh;
-try {
-  dsh = {
-    cordis: await import(pathToFileURL(join(DSH_PKG_ROOT, 'cordis/lib/index.js'))),
-    skill: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill/lib/index.js'))),
-    skillFilesystem: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill-filesystem/lib/index.js'))),
-    scope: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-scope/lib/index.js'))),
-    tools: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-tools/lib/index.js'))),
-  };
-} catch {
-  dsh = undefined;
-}
+const dsh = {
+  cordis: await import(pathToFileURL(join(DSH_PKG_ROOT, 'cordis/lib/index.js'))),
+  skill: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill/lib/index.js'))),
+  skillFilesystem: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-skill-filesystem/lib/index.js'))),
+  scope: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-scope/lib/index.js'))),
+  tools: await import(pathToFileURL(join(DSH_PKG_ROOT, 'dsh-tools/lib/index.js'))),
+};
 
 const skillFile = (name, description) => [
   '---',
@@ -87,7 +82,7 @@ const MANAGER_TOOL_NAMES = [
   'manager_mcp_import_to_connector',
 ];
 
-test('probe: manager tools register, execute, and restrict through the REAL dsh-tools registry on a real cordis context', { skip: dsh === undefined && 'dsh packages not installed' }, async () => {
+test('probe: manager tools register, execute, and restrict through the REAL dsh-tools registry on a real cordis context', async () => {
   const home = await mkdtemp(join(tmpdir(), 'msm-probe-tools-'));
   const userSkills = join(home, 'skills');
   const bundledDir = join(home, 'bundled');
@@ -127,6 +122,7 @@ test('probe: manager tools register, execute, and restrict through the REAL dsh-
     dsh.skillFilesystem.apply(agentCtx, {
       providerName: 'probe-agent-fs',
       dshHome: home,
+      agentsHome: join(home, 'agents-home'),
       includeDefaultRoots: true,
       watch: false,
     });

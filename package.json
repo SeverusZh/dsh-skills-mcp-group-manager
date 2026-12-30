@@ -1,6 +1,6 @@
 {
   "name": "dsh-skills-mcp-group-manager",
-  "version": "0.5.5",
+  "version": "0.5.6-beta.0",
   "description": "DeepSeek Harness Skills & MCPs Group Manager: group skills, filter the model skill catalog, toggle MCP servers, centered manager dialog",
   "type": "module",
   "main": "lib/index.js",
@@ -22,7 +22,8 @@
   ],
   "scripts": {
     "postuninstall": "node scripts/cleanup.mjs",
-    "test": "node --test"
+    "test": "node --test tests/client-logic.test.mjs tests/client.test.mjs tests/errors.test.mjs tests/generation-race.test.mjs tests/host-apply.test.mjs tests/host-imports.test.mjs tests/host.test.mjs tests/import-transaction.test.mjs tests/package-compat.test.mjs tests/package-name.test.mjs tests/probe-agent-plane.test.mjs tests/probe-plugin-load.test.mjs tests/probe-real-tools-registry.test.mjs tests/probe-tool-schemas.test.mjs tests/probe-unload.test.mjs tests/probe-workspace-registry.test.mjs tests/release-workflow.test.mjs tests/restrict-reentrancy.test.mjs tests/store-generation.test.mjs tests/store.test.mjs tests/tool-output-schema.test.mjs",
+    "test:host-race": "node tests/host-race/run.mjs"
   },
   "license": "MIT",
   "keywords": [
@@ -44,7 +45,7 @@
   },
   "engines": {
     "node": ">=18",
-    "dsh": ">=0.2.3-alpha.3"
+    "dsh": ">=0.2.3-alpha.3 <0.5.0-0"
   },
   "dsh": {
     "bundle": {
@@ -60,7 +61,10 @@
     },
     "compatibility": {
       "dshReleases": {
-        "0.2.3-alpha.3": "compatible"
+        "0.2.3-alpha.3": "compatible",
+        "0.3.0-rc.4": "compatible",
+        "0.4.0-alpha.1": "compatible",
+        "0.4.0-rc.2": "compatible"
       },
       "node": ">=18"
     }
@@ -79,7 +83,8 @@
     "@deepseek-ai/cordis": "~4.2.0-alpha.2",
     "@deepseek-ai/dsh-mcp-client": "0.2.3-alpha.3",
     "@deepseek-ai/dsh-tools": "0.2.3-alpha.3",
+    "@types/react": "~19.3.0",
     "react": "^19.3.1",
-    "@types/react": "~19.3.0"
+    "semver": "^7.8.6"
   }
 }
