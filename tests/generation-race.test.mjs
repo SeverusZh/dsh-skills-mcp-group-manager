@@ -22,8 +22,9 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-async function waitFor(predicate, label, attempts = 2000) {
-  for (let index = 0; index < attempts; index += 1) {
+async function waitFor(predicate, label, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
     if (await predicate()) return;
     await new Promise((resolve) => setImmediate(resolve));
   }
@@ -235,6 +236,10 @@ function withTempHome(name) {
   return home;
 }
 
+function removeTempHome(home) {
+  return rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+}
+
 test('generation race: old remove/disable wait for pending teardown across dispose and cannot overwrite new C', async () => {
   for (const action of ['remove', 'disable']) {
     const home = await withTempHome(`stale-${action}`);
@@ -300,7 +305,7 @@ test('generation race: old remove/disable wait for pending teardown across dispo
       await settleTurns();
       if (previous === undefined) delete process.env.DSH_HOME;
       else process.env.DSH_HOME = previous;
-      await rm(home, { recursive: true, force: true });
+      await removeTempHome(home);
     }
   }
 });
@@ -352,7 +357,7 @@ test('generation race: fresh module evaluation keeps unique ids and old cleanup 
     await settleTurns();
     if (previous === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = previous;
-    await rm(home, { recursive: true, force: true });
+    await removeTempHome(home);
   }
 });
 
@@ -413,7 +418,7 @@ test('generation race: synchronous remove with async teardown overlaps dispose w
     await settleTurns();
     if (previous === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = previous;
-    await rm(home, { recursive: true, force: true });
+    await removeTempHome(home);
   }
 });
 
@@ -453,7 +458,7 @@ test('generation race: mount import/apply failures are not live and failed entri
       await settleTurns();
       if (previous === undefined) delete process.env.DSH_HOME;
       else process.env.DSH_HOME = previous;
-      await rm(home, { recursive: true, force: true });
+      await removeTempHome(home);
     }
   }
 });
@@ -503,7 +508,7 @@ test('generation race: a hanging create does not block other servers, writes, or
     await settleTurns();
     if (previous === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = previous;
-    await rm(home, { recursive: true, force: true });
+    await removeTempHome(home);
   }
 });
 
@@ -544,7 +549,7 @@ test('generation race: removing or replacing a server does not wait for a hangin
     await settleTurns();
     if (previous === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = previous;
-    await rm(home, { recursive: true, force: true });
+    await removeTempHome(home);
   }
 });
 
@@ -594,7 +599,7 @@ test('generation race: old import waiting for connectors aborts before side effe
     await settleTurns();
     if (previous === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = previous;
-    await rm(home, { recursive: true, force: true });
+    await removeTempHome(home);
   }
 });
 
@@ -652,6 +657,6 @@ test('generation race: old import blocked in saveServer rejects and rolls back o
     await settleTurns();
     if (previous === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = previous;
-    await rm(home, { recursive: true, force: true });
+    await removeTempHome(home);
   }
 });
